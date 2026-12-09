@@ -1,3 +1,7 @@
+# Local GitHub deploy key — never commit
+.deploy-key
+.deploy-key.pub
+
 # Runtime data and secrets — never commit
 .env
 .env.*
