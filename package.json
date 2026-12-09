@@ -1,0 +1,16 @@
+{
+  "name": "crossdesk-helpdesk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Remote assistance queue and agent console built around CrossDesk",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "create-agent": "node scripts/create-agent.js"
+  }
+}

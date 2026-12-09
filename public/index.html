@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="CrossDesk 协助台：客户一键发起远程求助，客服在实时队列中接入，并通过 CrossDesk 建立远程会话。" />
+  <meta name="theme-color" content="#f4f7fb" />
+  <title>CrossDesk 协助台 · 远程帮助，从一次点击开始</title>
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body class="landing-page">
+  <header class="site-header">
+    <a class="brand" href="/" aria-label="CrossDesk 协助台首页">
+      <span class="brand-mark">CD</span>
+      <span class="brand-copy">
+        <strong>CrossDesk 协助台</strong>
+        <small>REMOTE SUPPORT DESK</small>
+      </span>
+    </a>
+    <nav class="site-nav" aria-label="主导航">
+      <a class="nav-link" href="#how-it-works">使用流程</a>
+      <a class="nav-link" href="/help/">求助端</a>
+      <a class="nav-cta" href="/agent/">客服登录</a>
+    </nav>
+  </header>
+
+  <main class="landing-main">
+    <section class="hero">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="live-dot" aria-hidden="true"></span>基于开源 CrossDesk 构建</div>
+        <h1>远程帮助，<br />从<span class="gradient-text">一次点击</span>开始。</h1>
+        <p class="lede">
+          客户不需要描述 IP、不需要安装复杂工具。点击「我需要远程帮助」，进入实时队列；
+          客服在工作台选择请求，CrossDesk 自动建立远程会话。
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="/help/">我需要远程帮助</a>
+          <a class="btn btn-ghost" href="/agent/">进入客服工作台</a>
+        </div>
+        <ul class="trust-row">
+          <li>实时排队状态</li>
+          <li>客服自动连接</li>
+          <li>会话密码加密存储</li>
+        </ul>
+      </div>
+
+      <div class="hero-stage" aria-label="客服工作台排队预览">
+        <div class="stage-glow" aria-hidden="true"></div>
+        <div class="stage-panel">
+          <div class="stage-screen">
+            <div class="stage-toolbar">
+              <span class="stage-dot" aria-hidden="true"></span>
+              <span>客服工作台</span>
+              <span class="stage-live">实时队列</span>
+            </div>
+            <div class="stage-body">
+              <div class="stage-label">求助端 · 排队中</div>
+              <div class="stage-title">小李的笔记本</div>
+              <div class="stage-request">
+                <div class="stage-avatar">李</div>
+                <div class="stage-person">
+                  <strong>小李</strong>
+                  <small>设备尾号 6789 · 打印机无法连接</small>
+                </div>
+                <div class="stage-wait">
+                  <strong>00:42</strong>
+                  <small>已等待</small>
+                </div>
+              </div>
+              <div class="stage-queue-list">
+                <div class="stage-queue-row">
+                  <span class="rank">1</span>
+                  <span class="grow">王女士的电脑</span>
+                  <span class="mini-wait">01:18</span>
+                </div>
+                <div class="stage-queue-row">
+                  <span class="rank">2</span>
+                  <span class="grow">陈先生的设备</span>
+                  <span class="mini-wait">00:37</span>
+                </div>
+              </div>
+              <div class="stage-orb">
+                <span class="orb-pulse" aria-hidden="true"></span>
+                <strong>排队中</strong>
+                <small>请勿关闭窗口</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="flow-section">
+      <div class="section-heading">
+        <h2>三步完成一次远程协助</h2>
+        <p>把复杂的连接流程交给系统，客服只需要专注于解决问题。</p>
+      </div>
+      <div class="flow-grid">
+        <article class="flow-card">
+          <span class="flow-index">01</span>
+          <h3>客户发起求助</h3>
+          <p>填写设备 ID、临时连接密码和问题描述，点击「我需要远程帮助」自动进入队列。</p>
+        </article>
+        <article class="flow-card">
+          <span class="flow-index">02</span>
+          <h3>客服选择请求</h3>
+          <p>工作台实时显示等待队列、排队时间和设备信息。选择目标后，凭据只会下发给当前客服。</p>
+        </article>
+        <article class="flow-card">
+          <span class="flow-index">03</span>
+          <h3>自动建立会话</h3>
+          <p>内置的 CrossDesk Web 客户端自动填入设备信息并发起连接，客服立即开始远程协助。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="notice-band">
+      <div>
+        <strong>数据边界清晰</strong>
+        <p>本系统只负责排队、分配与审计；远程画面通过你自建的 CrossDesk 服务端传输。</p>
+      </div>
+      <a class="btn btn-soft btn-small" href="https://github.com/kunkundi/crossdesk" target="_blank" rel="noreferrer">查看 CrossDesk 开源项目</a>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>CrossDesk 协助台 · 开源远程协助方案</span>
+    <span><a href="/help/">求助端</a> · <a href="/agent/">客服端</a></span>
+  </footer>
+  <script src="assets/common.js" defer></script>
+</body>
+</html>

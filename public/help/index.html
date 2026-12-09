@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="发起 CrossDesk 远程求助：无需注册，填写设备信息后进入实时排队队列，客服接入后自动建立远程会话。" />
+  <meta name="theme-color" content="#f4f7fb" />
+  <title>发起远程求助 · CrossDesk 协助台</title>
+  <link rel="stylesheet" href="../assets/app.css" />
+</head>
+<body class="subpage">
+  <header class="site-header plain">
+    <a class="brand" href="../index.html" aria-label="CrossDesk 协助台首页">
+      <span class="brand-mark">CD</span>
+      <span class="brand-copy">
+        <strong>CrossDesk 协助台</strong>
+        <small>REMOTE SUPPORT</small>
+      </span>
+    </a>
+    <nav class="site-nav" aria-label="主导航">
+      <a class="nav-link" href="../index.html">首页</a>
+      <a class="nav-link" href="../agent/index.html">客服登录</a>
+      <a class="nav-cta" href="https://github.com/kunkundi/crossdesk" target="_blank" rel="noreferrer">关于 CrossDesk</a>
+    </nav>
+  </header>
+
+  <main class="subpage-main help-layout">
+    <section class="help-intro">
+      <div class="page-kicker"><span class="live-dot" aria-hidden="true"></span>远程协助 · 求助端</div>
+      <h1>需要帮忙？<br />把连接交给我们。</h1>
+      <p>无需注册账号。填写 CrossDesk 设备信息并提交，系统会直接把你放进客服队列。</p>
+      <ul class="help-points">
+        <li>
+          <span class="point-icon">01</span>
+          <div>
+            <strong>无需账号，即开即用</strong>
+            <p>提交后系统会用当前浏览器记住这次请求，刷新页面也能继续查看排队进度。</p>
+          </div>
+        </li>
+        <li>
+          <span class="point-icon">02</span>
+          <div>
+            <strong>先打开 CrossDesk 并允许被控</strong>
+            <p>在 CrossDesk 客户端中开启「允许被远程控制」，记下 9 位设备 ID 和 6 位连接密码。</p>
+          </div>
+        </li>
+        <li>
+          <span class="point-icon">03</span>
+          <div>
+            <strong>连接密码只用于本次协助</strong>
+            <p>连接凭据加密存储，客服会话结束后立即清除。请勿在问题描述中填写密码。</p>
+          </div>
+        </li>
+      </ul>
+      <p class="secure-footnote">
+        远程画面由 <a href="https://github.com/kunkundi/crossdesk" target="_blank" rel="noreferrer">CrossDesk</a> 提供。
+        本页面只负责排队与客服分配，不录制屏幕。
+      </p>
+    </section>
+
+    <section class="help-card">
+      <div id="help-form-panel" class="form-panel">
+        <div class="form-head">
+          <span class="form-step">STEP 1 / 1</span>
+          <h2>填写连接信息</h2>
+          <p>客服接入后会使用这些信息自动连接你的 CrossDesk 设备。</p>
+        </div>
+
+        <form id="help-form" class="form-grid" novalidate>
+          <div class="field full">
+            <label for="display-name">怎么称呼你</label>
+            <input id="display-name" name="displayName" type="text" maxlength="40" autocomplete="name" placeholder="例如：小李" required />
+          </div>
+
+          <div class="field">
+            <label for="device-id">CrossDesk 设备 ID</label>
+            <input id="device-id" name="deviceId" type="text" inputmode="numeric" maxlength="9" autocomplete="off" placeholder="9 位数字" required />
+            <span class="hint">在 CrossDesk 客户端主界面可以找到。</span>
+            <button id="read-identity" class="inline-action" type="button" hidden>读取本机 CrossDesk 信息</button>
+          </div>
+
+          <div class="field">
+            <label for="device-password">CrossDesk 连接密码</label>
+            <div class="input-wrap">
+              <input id="device-password" name="password" type="password" maxlength="6" autocomplete="off" placeholder="6 位连接密码" required />
+              <button id="toggle-password" class="input-action" type="button" aria-controls="device-password" aria-pressed="false">显示</button>
+            </div>
+            <span class="hint">这是 CrossDesk 生成的临时密码，不是账号密码。</span>
+          </div>
+
+          <div class="field full">
+            <label for="note">遇到了什么问题 <span class="optional">选填</span></label>
+            <textarea id="note" name="note" maxlength="300" rows="3" placeholder="简单描述问题，方便客服提前准备。请勿填写连接密码。"></textarea>
+          </div>
+
+          <div class="form-note full">
+            <span class="mini-icon" aria-hidden="true">i</span>
+            <span><strong>提交后请保持窗口打开。</strong>排队期间每 5 秒自动发送一次在线心跳，关闭窗口可能导致请求中断。</span>
+          </div>
+
+          <p id="form-error" class="form-error full" role="alert"></p>
+
+          <div class="form-submit full">
+            <button id="submit-button" class="btn btn-primary btn-block" type="submit">我需要远程帮助</button>
+          </div>
+        </form>
+
+        <div class="form-divider">连接安全</div>
+        <p class="secure-line">
+          <span class="secure-dot" aria-hidden="true"></span>
+          连接密码使用 AES-256-GCM 加密存储，仅当前接单客服在会话期间可读取，会话结束后自动清除。
+        </p>
+      </div>
+
+      <div id="queue-view" class="queue-panel" hidden>
+        <div class="queue-topline">
+          <span id="queue-badge" class="status-pill waiting">排队中</span>
+          <span class="queue-id">请求编号 <strong id="queue-id">—</strong></span>
+        </div>
+
+        <div class="queue-hero">
+          <div class="queue-orb" aria-hidden="true">
+            <span class="orb-glyph">CD</span>
+            <span class="orb-dot"></span>
+          </div>
+          <div id="queue-running">
+            <h2 id="queue-title">正在为你寻找客服</h2>
+            <p id="queue-subtitle">请保持页面打开，轮到你时客服会主动接入。</p>
+          </div>
+          <div id="queue-final" hidden>
+            <span id="final-mark" class="final-mark"></span>
+            <h2 id="final-title">本次求助已结束</h2>
+            <p id="final-message">感谢使用 CrossDesk 协助台。</p>
+            <div class="final-actions">
+              <button id="restart-button" class="btn btn-soft" type="button">重新发起求助</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="queue-live">
+          <div class="wait-block queue-wait">
+            <strong id="wait-timer">00:00</strong>
+            <span>已等待时间</span>
+          </div>
+
+          <div class="queue-facts">
+            <div class="queue-fact">
+              <span>前面还有</span>
+              <strong id="queue-position">—</strong>
+            </div>
+            <div class="queue-fact">
+              <span>分配客服</span>
+              <strong id="queue-agent">等待分配</strong>
+            </div>
+            <div class="queue-fact">
+              <span>当前状态</span>
+              <strong id="queue-status-label">排队中</strong>
+            </div>
+          </div>
+
+          <div class="queue-warning" id="queue-warning">
+            <span class="warning-mark" aria-hidden="true">!</span>
+            <div>
+              <strong id="queue-warning-title">排队中请勿关闭窗口</strong>
+              <span id="queue-warning-text">关闭页面会中断在线状态。客服接入后，本页会自动更新并提示你。</span>
+            </div>
+          </div>
+
+          <div class="queue-actions">
+            <span class="queue-device">设备 ID <strong id="request-device">—</strong></span>
+            <button id="cancel-button" class="btn btn-ghost btn-small" type="button">取消本次求助</button>
+          </div>
+
+          <p id="request-summary" class="secure-footnote"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>CrossDesk 协助台 · 让远程帮助更简单</span>
+    <span><a href="../index.html">返回首页</a> · <a href="../agent/index.html">客服登录</a></span>
+  </footer>
+
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script src="../assets/common.js" defer></script>
+  <script src="../assets/help.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+node_modules
+data
+test/.tmp-api
+artifacts
+research
+.env
+.git
+.gitignore
+*.zip
+tmp-*
+README.md
+THIRD_PARTY_NOTICES.md

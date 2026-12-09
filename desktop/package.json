@@ -1,0 +1,22 @@
+{
+  "name": "crossdesk-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CrossDesk 求助端 / 客服端 Windows 桌面应用",
+  "type": "commonjs",
+  "main": "main.cjs",
+  "scripts": {
+    "start:customer": "electron . --role=customer",
+    "start:agent": "electron . --role=agent",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "^18.4.0",
+    "electron": "^38.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron"
+    ]
+  }
+}

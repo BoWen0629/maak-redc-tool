@@ -1,0 +1,15 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# SSE needs Caddy to flush each event immediately.
+	reverse_proxy helpdesk:8787 {
+		flush_interval -1
+	}
+}

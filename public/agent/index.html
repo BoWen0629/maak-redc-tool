@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="CrossDesk 协助台客服工作台：查看实时排队、接入远程请求并管理客服账号。" />
+  <meta name="theme-color" content="#f4f7fb" />
+  <title>客服工作台 · CrossDesk 协助台</title>
+  <link rel="stylesheet" href="../assets/app.css" />
+</head>
+<body class="console-page">
+  <div id="login-view">
+    <header class="site-header plain">
+      <a class="brand" href="/" aria-label="CrossDesk 协助台首页">
+        <span class="brand-mark">CD</span>
+        <span class="brand-copy">
+          <strong>CrossDesk 协助台</strong>
+          <small>AGENT WORKSPACE</small>
+        </span>
+      </a>
+      <nav class="site-nav" aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link" href="/help/">求助端</a>
+        <a class="nav-cta" href="/help/">发起求助</a>
+      </nav>
+    </header>
+
+    <div class="auth-view">
+      <section class="auth-brand-panel" aria-label="产品介绍">
+        <div class="auth-brand-content">
+          <span class="auth-brand-badge">AGENT CONSOLE · CROSSDESK</span>
+          <h1>看见队列，<br />选择下一个需要帮助的人。</h1>
+          <p>
+            实时接收远程求助，查看等待时间和问题描述。点击「接入」后，
+            官方 CrossDesk Web 客户端会自动填入连接信息并建立远程会话。
+          </p>
+          <div class="auth-features">
+            <div class="auth-feature">
+              <strong>实时队列</strong>
+              <span>SSE 推送等待、离线、接入和结束状态。</span>
+            </div>
+            <div class="auth-feature">
+              <strong>自动连接</strong>
+              <span>无需复制设备 ID 与密码，减少手动操作。</span>
+            </div>
+            <div class="auth-feature">
+              <strong>单端在线</strong>
+              <span>账号在新设备登录后，旧会话立即下线。</span>
+            </div>
+            <div class="auth-feature">
+              <strong>可审计</strong>
+              <span>请求状态变化记录在事件日志中。</span>
+            </div>
+          </div>
+        </div>
+        <div class="auth-brand-foot">
+          <span class="dot" aria-hidden="true"></span>
+          <span>远程画面由 CrossDesk 提供 · 仅授权客服可接入</span>
+        </div>
+      </section>
+
+      <section class="auth-form-panel">
+        <div class="login-card">
+          <h2>登录客服工作台</h2>
+          <p>请使用管理员为你创建的客服账号。</p>
+          <p id="login-notice" class="login-alert" role="status" hidden></p>
+          <form id="login-form" class="login-form" novalidate>
+            <div class="field">
+              <label for="login-username">用户名</label>
+              <input id="login-username" name="username" type="text" autocomplete="username" maxlength="64" placeholder="请输入用户名" required />
+            </div>
+            <div class="field">
+              <label for="login-password">密码</label>
+              <div class="input-wrap">
+                <input id="login-password" name="password" type="password" autocomplete="current-password" maxlength="256" placeholder="请输入密码" required />
+                <button id="login-toggle-password" class="input-action" type="button" aria-controls="login-password" aria-pressed="false">显示</button>
+              </div>
+            </div>
+            <p id="login-error" class="form-error" role="alert"></p>
+            <button id="login-button" class="btn btn-primary btn-block" type="submit">安全登录</button>
+          </form>
+          <p class="login-foot">
+            首次使用？请让管理员在「账号管理」中创建账号。<br />
+            每次登录会使该账号在其他设备上的会话下线。
+          </p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="console-view" hidden>
+    <header class="console-header">
+      <a class="brand" href="/" aria-label="返回首页">
+        <span class="brand-mark">CD</span>
+        <span class="brand-copy">
+          <strong>CrossDesk 工作台</strong>
+          <small>AGENT CONSOLE</small>
+        </span>
+      </a>
+      <div class="console-header-right">
+        <span id="sse-status" class="sse-status" title="实时队列连接状态">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="sse-label">实时连接中</span>
+        </span>
+        <div class="agent-chip">
+          <span id="agent-avatar" class="agent-avatar" aria-hidden="true">客</span>
+          <span class="agent-copy">
+            <strong id="agent-name">客服</strong>
+            <small id="agent-role">客服</small>
+          </span>
+        </div>
+        <button id="change-password-button" class="header-action" type="button">修改密码</button>
+        <button id="logout-button" class="header-action" type="button">退出</button>
+      </div>
+    </header>
+
+    <main class="console-main">
+      <div class="console-heading">
+        <div>
+          <h1>实时协助工作台</h1>
+          <p id="heading-subtitle">等待队列会通过实时连接自动更新，无需手动刷新。</p>
+        </div>
+        <div class="heading-actions">
+          <button id="refresh-button" class="btn btn-ghost btn-small" type="button">刷新队列</button>
+          <a class="btn btn-soft btn-small" href="/help/" target="_blank" rel="noreferrer">打开求助端</a>
+        </div>
+      </div>
+
+      <div class="stat-strip" aria-label="队列统计">
+        <article class="stat-card">
+          <div class="stat-label"><span class="tiny-dot" aria-hidden="true"></span>等待接入</div>
+          <div id="stat-waiting" class="stat-value">0</div>
+          <div class="stat-foot">当前排队用户</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-label"><span class="tiny-dot" aria-hidden="true"></span>客服处理中</div>
+          <div id="stat-assigned" class="stat-value">0</div>
+          <div class="stat-foot">已分配或正在远程</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-label"><span class="tiny-dot" aria-hidden="true"></span>连接中断</div>
+          <div id="stat-offline" class="stat-value">0</div>
+          <div class="stat-foot">等待心跳恢复</div>
+        </article>
+        <article class="stat-card">
+          <div class="stat-label"><span class="tiny-dot" aria-hidden="true"></span>在线客服</div>
+          <div id="stat-online" class="stat-value">0</div>
+          <div class="stat-foot">当前在线账号数</div>
+        </article>
+      </div>
+
+      <div id="active-banner" class="active-banner" hidden>
+        <div class="active-banner-main">
+          <span class="active-pulse" aria-hidden="true"></span>
+          <div>
+            <strong id="active-banner-title">正在处理一个远程请求</strong>
+            <p id="active-banner-meta">会话尚未结束</p>
+          </div>
+        </div>
+        <div class="active-banner-actions">
+          <button id="active-resume-button" class="btn btn-soft btn-small" type="button">继续处理</button>
+          <button id="active-complete-button" class="btn btn-danger-ghost btn-small" type="button">结束会话</button>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist" aria-label="工作台视图">
+        <button id="tab-button-queue" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="tab-queue" data-tab="queue">实时队列</button>
+        <button id="tab-button-history" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-history" data-tab="history">历史会话</button>
+        <button id="tab-button-admin" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-admin" data-tab="admin" hidden>账号管理</button>
+      </div>
+
+      <section id="tab-queue" class="tab-panel" role="tabpanel" aria-labelledby="tab-button-queue">
+        <div class="panel-head">
+          <div class="panel-title">等待队列 <span id="queue-count" class="count">0</span></div>
+          <span class="panel-sub">按提交时间先后排序，先到先接入</span>
+        </div>
+
+        <div id="queue-list" class="queue-list"></div>
+        <div id="queue-empty" class="empty-state" hidden>
+          <span class="empty-icon" aria-hidden="true">◌</span>
+          <strong>队列是空的</strong>
+          <p>新的求助请求会自动出现在这里，可以稍等片刻。</p>
+        </div>
+
+        <div id="offline-section" class="offline-section" hidden>
+          <div class="panel-head">
+            <div class="panel-title">连接不稳定的请求 <span id="offline-count" class="count">0</span></div>
+            <span class="panel-sub">心跳恢复后会自动回到队列</span>
+          </div>
+          <div id="offline-list" class="offline-list"></div>
+        </div>
+      </section>
+
+      <section id="tab-history" class="tab-panel" role="tabpanel" aria-labelledby="tab-button-history" hidden>
+        <div class="panel-head">
+          <div class="panel-title">历史会话</div>
+          <button id="history-refresh-button" class="btn btn-ghost btn-small" type="button">刷新历史</button>
+        </div>
+        <div class="table-shell">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>用户</th>
+                <th>设备尾号</th>
+                <th>状态</th>
+                <th>负责客服</th>
+                <th>等待 / 处理时长</th>
+                <th>结束时间</th>
+              </tr>
+            </thead>
+            <tbody id="history-body">
+              <tr><td class="table-empty" colspan="6">加载中…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-admin" class="tab-panel" role="tabpanel" aria-labelledby="tab-button-admin" hidden>
+        <div class="admin-layout">
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>客服账号</h3>
+              <p>禁用账号会立即关闭其在线会话；重置密码后需要重新登录。</p>
+            </div>
+            <div class="table-shell">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>显示名称</th>
+                    <th>用户名</th>
+                    <th>角色</th>
+                    <th>在线状态</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="agents-body">
+                  <tr><td class="table-empty" colspan="5">加载中…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>新建客服</h3>
+              <p>密码至少 10 位。创建后请通过安全渠道告知对方。</p>
+            </div>
+            <div class="admin-card-body">
+              <form id="create-agent-form" class="create-agent-form" novalidate>
+                <div class="field">
+                  <label for="new-agent-name">显示名称</label>
+                  <input id="new-agent-name" name="displayName" type="text" maxlength="40" placeholder="例如：李工" required />
+                </div>
+                <div class="field">
+                  <label for="new-agent-username">登录用户名</label>
+                  <input id="new-agent-username" name="username" type="text" maxlength="32" autocomplete="off" placeholder="3–32 位，字母或数字" required />
+                </div>
+                <div class="field">
+                  <label for="new-agent-password">初始密码</label>
+                  <input id="new-agent-password" name="password" type="password" maxlength="128" autocomplete="new-password" placeholder="至少 10 位" required />
+                </div>
+                <div class="field">
+                  <label for="new-agent-role">角色</label>
+                  <select id="new-agent-role" name="role">
+                    <option value="agent">客服</option>
+                    <option value="admin">管理员</option>
+                  </select>
+                </div>
+                <p id="create-agent-error" class="form-error" role="alert"></p>
+                <button id="create-agent-button" class="btn btn-dark btn-block" type="submit">创建账号</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="password-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="password-modal-title">
+      <div class="modal-head">
+        <div>
+          <h3 id="password-modal-title">修改登录密码</h3>
+          <p>修改成功后，当前账号在所有设备上的会话都会下线。</p>
+        </div>
+        <button class="icon-btn" type="button" data-close="password-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="password-form" class="modal-form" novalidate>
+          <div class="field">
+            <label for="current-password">当前密码</label>
+            <input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required />
+          </div>
+          <div class="field">
+            <label for="new-password">新密码</label>
+            <input id="new-password" name="newPassword" type="password" autocomplete="new-password" minlength="10" maxlength="128" required />
+            <span class="hint">至少 10 位，建议使用密码管理器生成。</span>
+          </div>
+          <div class="field">
+            <label for="confirm-password">确认新密码</label>
+            <input id="confirm-password" name="confirmPassword" type="password" autocomplete="new-password" required />
+          </div>
+          <p id="password-error" class="form-error" role="alert"></p>
+          <div class="modal-actions">
+            <button class="btn btn-ghost btn-small" type="button" data-close="password-modal">取消</button>
+            <button id="password-submit" class="btn btn-dark btn-small" type="submit">更新密码</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="reset-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
+      <div class="modal-head">
+        <div>
+          <h3 id="reset-modal-title">重置客服密码</h3>
+          <p id="reset-modal-subtitle">为该账号设置一个新的临时密码。</p>
+        </div>
+        <button class="icon-btn" type="button" data-close="reset-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="reset-form" class="modal-form" novalidate>
+          <input id="reset-agent-id" type="hidden" />
+          <div class="field">
+            <label for="reset-password">新密码</label>
+            <input id="reset-password" type="password" autocomplete="new-password" minlength="10" maxlength="128" placeholder="至少 10 位" required />
+          </div>
+          <p class="modal-hint">重置后，该客服在所有设备上的会话会立即下线。</p>
+          <p id="reset-error" class="form-error" role="alert"></p>
+          <div class="modal-actions">
+            <button class="btn btn-ghost btn-small" type="button" data-close="reset-modal">取消</button>
+            <button id="reset-submit" class="btn btn-dark btn-small" type="submit">确认重置</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="remote-modal" class="remote-modal" hidden role="dialog" aria-modal="true" aria-labelledby="remote-name">
+    <div class="remote-shell">
+      <header class="remote-header">
+        <div class="remote-title">
+          <span class="remote-title-mark" aria-hidden="true">CD</span>
+          <div>
+            <strong id="remote-name">远程协助</strong>
+            <small id="remote-meta">等待连接信息</small>
+          </div>
+        </div>
+        <div class="remote-session-state" id="remote-state" role="status">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="remote-state-text">准备连接</span>
+        </div>
+        <span id="remote-timer" class="remote-timer">00:00</span>
+        <div class="remote-header-actions">
+          <button id="remote-retry-button" class="dark-btn" type="button">重新连接</button>
+          <button id="remote-close-button" class="dark-btn" type="button">收起窗口</button>
+        </div>
+      </header>
+
+      <div class="remote-stage">
+        <div id="remote-placeholder" class="remote-placeholder" hidden>
+          <strong>正在准备远程会话</strong>
+          <p>客服工作台正在向 CrossDesk Web 客户端发送连接信息。请保持此窗口打开。</p>
+        </div>
+        <div id="remote-loading" class="remote-loading">
+          <span class="loading-ring" aria-hidden="true"></span>
+          <strong id="remote-loading-title">正在加载远程客户端</strong>
+          <p id="remote-loading-text">首次加载需要几秒钟。</p>
+        </div>
+        <iframe id="remote-frame" class="remote-frame" title="CrossDesk 远程控制画面" allow="clipboard-read; clipboard-write; fullscreen" hidden></iframe>
+
+        <details id="remote-manual" class="remote-manual">
+          <summary>查看手动连接信息（备用）</summary>
+          <div class="remote-manual-body">
+            <div class="manual-row"><span>设备 ID</span><code id="manual-device-id">—</code></div>
+            <div class="manual-row"><span>连接密码</span><code id="manual-password">—</code></div>
+            <div class="manual-row"><span>提示</span><span>可在 CrossDesk 客户端手动输入。关闭窗口后信息即从页面移除。</span></div>
+          </div>
+        </details>
+      </div>
+
+      <footer class="remote-footer">
+        <div class="remote-footer-hint">
+          <strong>连接提示：</strong>
+          自动连接依赖 CrossDesk 客户端在线，以及客户端信任本服务使用的信令证书。
+        </div>
+        <div class="remote-footer-actions">
+          <button id="remote-connected-button" class="btn btn-ghost" type="button">标记为已连接</button>
+          <button id="remote-release-button" class="btn btn-ghost" type="button">释放会话</button>
+          <button id="remote-complete-button" class="btn btn-primary" type="button">结束会话</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script src="../assets/common.js" defer></script>
+  <script src="../assets/agent.js" defer></script>
+</body>
+</html>

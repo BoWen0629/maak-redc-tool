@@ -1,0 +1,41 @@
+# Runtime data and secrets — never commit
+.env
+.env.*
+!.env.example
+data/
+*.db
+*.db-shm
+*.db-wal
+deploy/crossdesk.env
+deploy/.ssh/
+test/.ssh/
+test/linux-credentials-key.txt
+test/prod-*
+test/.local-demo/
+test/.tmp-*
+test/*
+!test/api.test.mjs
+
+# Local research, screenshots and temporary deployment artifacts
+artifacts/
+research/
+test/package-linux/
+test/tools/
+test/*.zip
+test/*.tar.gz
+tmp-*
+*.log
+
+# Dependencies and packaged builds
+node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/dist-final/
+desktop/.cache/
+desktop/*.zip
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

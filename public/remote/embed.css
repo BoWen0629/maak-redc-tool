@@ -1,0 +1,106 @@
+/* Embedded CrossDesk surface. The host console owns all chrome. */
+:root {
+  --embed-canvas: #07101d;
+  --embed-panel: #0d1a2b;
+  --embed-line: rgba(148, 182, 214, 0.18);
+  --embed-ink: #eaf4ff;
+  --embed-muted: #8da5bd;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden !important;
+  background: var(--embed-canvas) !important;
+  color: var(--embed-ink);
+}
+
+body {
+  min-height: 100vh;
+}
+
+.app-container {
+  width: 100%;
+  height: 100%;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  max-width: none !important;
+}
+
+/* The helpdesk modal owns connection status and the credential form. */
+#connection-overlay,
+.connection-overlay,
+.connection-sponsors,
+.connection-resources,
+#connection-status-indicator {
+  display: none !important;
+}
+
+#media {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: var(--embed-canvas) !important;
+}
+
+.video-container {
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background: var(--embed-canvas) !important;
+}
+
+#video {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none !important;
+  max-height: none !important;
+  object-fit: contain !important;
+  background: var(--embed-canvas) !important;
+}
+
+#audio {
+  display: none;
+}
+
+/* Keep CrossDesk's session tools usable, but blend them into the host shell. */
+#connected-overlay {
+  --safe-top: 12px;
+  --safe-right: 12px;
+  --safe-bottom: 12px;
+  --safe-left: 12px;
+}
+
+#panel-collapsed-bar {
+  opacity: 0.92;
+}
+
+#panel-collapsed-bar:hover {
+  opacity: 1;
+}
+
+#connecting-overlay {
+  background: rgba(7, 16, 29, 0.76) !important;
+  backdrop-filter: blur(6px);
+}
+
+.connecting-message {
+  color: var(--embed-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
