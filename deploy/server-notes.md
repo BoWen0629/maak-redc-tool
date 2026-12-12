@@ -10,9 +10,9 @@
 | `helpdesk.service` | Node 24（`/opt/node/bin/node src/server.js`），`WorkingDirectory=/home/ubuntu/helpdesk`，监听 `127.0.0.1:8788`，读取 `/home/ubuntu/helpdesk/.env`，`Restart=always` |
 | nginx `:80` | `deploy/nginx-helpdesk.conf`（`/etc/nginx/sites-enabled/helpdesk.conf`）反代到 `http://127.0.0.1:8788`，`server_name 111-230-146-51.sslip.io` |
 | nginx `127.0.0.1:9098` | 反代到 `https://127.0.0.1:9099`，作为 CrossDesk 信令的本地 TLS 入口 |
-| `helpdesk-tunnel.service` | localhost.run 免费隧道：`ssh -R 80:127.0.0.1:9098 nokey@localhost.run`，为浏览器提供 `wss://` 信令入口 |
+| `helpdesk-tunnel.service` | localhost.run 免费隧道：`ssh -R 80:127.0.0.1:9098 nokey@localhost.run`，只为浏览器提供 `wss://` **信令**入口（画面媒体不走隧道） |
 | `helpdesk-signal-sync.timer` | 每 60s 把 `.env` 的 `CROSSDESK_SIGNALING_URL` 同步为隧道最新域名，域名变化时自动重启 helpdesk（见 `deploy/helpdesk-signal-sync.*`） |
-| `crossdesk_server` `:9099` | root 手动启动的进程（`./crossdesk-server/crossdesk_server 9099`），**未纳入 systemd**；coturn 监听 `10.1.4.5:3478/5349` |
+| `crossdesk.service` | oneshot 单元，`WorkingDirectory=/home/ubuntu/crossdesk`，`docker compose up -d` 托管整套 CrossDesk 栈；栈本身是容器 `crossdesk_server`（9099，healthy）与 `crossdesk_coturn`（3478 + UDP 50000-60000），`restart: unless-stopped`，另有 `docker.service` 开机自启兜底 |
 
 - 数据与备份：`/home/ubuntu/helpdesk/data/helpdesk.db`（含 `-wal`/`-shm`），备份目录 `/home/ubuntu/backups/`
 - 关键环境变量（`.env`，600 权限，不入库）：`NODE_ENV=production`、`HOST=127.0.0.1`、`PORT=8788`、`BASE_URL=http://111.230.146.51`、`TRUST_PROXY=1`、`COOKIE_SECURE=0`、`MOCK_REMOTE=0`、`CROSSDESK_SIGNALING_URL=wss://<当前隧道域名>`
@@ -48,7 +48,8 @@
 
 ## 已知限制 / 后续改进
 
-- **信令域名轮换**：localhost.run 免费档每次重连、以及定期都会换域名，且带宽呈 burst 限制（约 60–80 秒）。`helpdesk-signal-sync.timer` 会自动跟随，但隧道重连期间远程控制会短暂不可用。长期方案：备案通过后用自有域名 + HTTPS，或开放 443 后用 `sslip.io` 域名 + Let's Encrypt 证书自建 wss。
+- **信令域名轮换**：localhost.run 免费档每次重连、以及定期都会换域名，免费档带宽呈 burst 限制（约 60–80 秒）。`helpdesk-signal-sync.timer` 会自动跟随；隧道只承载**信令**（几 KB），远程画面是 WebRTC 媒体，走 `crossdesk_coturn`（UDP 3478 / 50000-60000，已实测外网 STUN 可达），因此画面质量不取决于隧道带宽。风险在于隧道重连期间**新会话**无法建立信令。长期方案：备案通过后用自有域名 + HTTPS，或开放 443 后用 `sslip.io` 域名 + Let's Encrypt 证书自建 wss。
 - 443 端口当前未在安全组开放，因此无法直接上 HTTPS。
-- 服务器目录不是 git 仓库：如需 `git pull` 式更新，需先把 `deploy/.ssh/helpdesk_deploy.pub` 加入 GitHub 仓库 Deploy keys（无需写权限），再在该目录 `git init` 并指向仓库。
-- 服务器上还有未纳入仓库的 `/home/ubuntu/{deploy-linux,setup-tunnel,update-base,clean-test}.sh`，以及未被引用的 `src/customer-auth.js`（146 行死代码），确认后可删除。
+- 服务器目录不是 git 仓库：如需 `git pull` 式更新，需先把 `deploy/.ssh/helpdesk_deploy.pub` 加入 GitHub 仓库 Deploy keys（无需写权限），再在该目录 `git init` 并指向仓库。当前暂定继续用“本地打包 + sftp”方式，等开发稳定后再切。
+- CrossDesk 栈已由 `crossdesk.service` 托管（`docker compose up -d`，`RemainAfterExit=yes`），`crossdesk_server` / `crossdesk_coturn` 均 `restart: unless-stopped`；`docker.service` 开机自启，机器重启后 compose 栈自动拉起。容器数据在 `/home/ubuntu/crossdesk/{data,logs}`，9099 的 TLS 证书由 `CrossDesk Root CA` 签发（`CN=111.230.146.51`，有效期至 2029-03-13）。
+- 2026-12-13 清理：已删除 `/home/ubuntu/{deploy-linux,setup-tunnel,update-base,clean-test}.sh`、`/home/ubuntu/helpdesk/src/customer-auth.js`、`/tmp` 下部署包与临时脚本；原件归档在 `/home/ubuntu/backups/cleanup-20261213.tar.gz`。
