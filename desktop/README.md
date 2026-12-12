@@ -85,3 +85,16 @@ desktop/dist-final/CrossDesk-Agent-win32-x64/
 客户电脑仍需安装并运行官方 CrossDesk 客户端，开启允许被控，取得 9 位设备 ID 和连接密码。Windows 客户端本身只负责求助/客服工作台，不替代 CrossDesk 被控端。
 
 客服端的远程画面依赖服务器已经部署好的 CrossDesk 信令和 TURN；当前测试环境见根目录 `README.md`。
+
+## 排错
+
+### 从 DSH / IDE 内嵌终端启动 Electron 时窗口起不来（进程立刻退出，退出码 9）
+
+部分终端环境（例如 DSH 的 agent 终端）会继承 `ELECTRON_RUN_AS_NODE=1`，Electron 启动后会退化成普通 Node 进程，`electron .` 直接 exit 9。启动前先清掉该变量：
+
+```powershell
+Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+pnpm start:customer
+```
+
+自己的 PowerShell 窗口默认没有这个变量，不需要处理。
