@@ -11,8 +11,17 @@ const roles = [
   { role: 'agent', name: 'CrossDesk-Agent' },
 ];
 const icon = path.join(__dirname, 'assets', 'app.ico');
-const outRoot = process.env.DESKTOP_OUT || path.join(__dirname, 'dist');
+const outRoot = process.env.DESKTOP_OUT || path.join(__dirname, 'dist-final');
 const pkg = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
+
+// 离线打包时可以指定已下载的 Electron ZIP 目录；未指定时由 @electron/packager 自行下载。
+// 兼容旧机器上的 D:\electron-zips：该目录存在时自动沿用，不存在则忽略。
+const LEGACY_ZIP_DIR = 'D:\\electron-zips';
+const legacyZipExists = await fs.stat(LEGACY_ZIP_DIR).then((s) => s.isDirectory(), () => false);
+const electronZipDir = process.env.ELECTRON_ZIP_DIR || (legacyZipExists ? LEGACY_ZIP_DIR : undefined);
+if (!electronZipDir) {
+  console.log('[desktop] no local Electron ZIP dir; @electron/packager will download it');
+}
 
 for (const item of roles) {
   console.log(`[desktop] packaging ${item.role}...`);
@@ -22,11 +31,11 @@ for (const item of roles) {
     executableName: item.role === 'agent' ? 'CrossDesk-Agent' : 'CrossDesk-Customer',
     platform: 'win32',
     arch: 'x64',
-    out: path.join(outRoot, item.role),
+    out: outRoot,
     overwrite: true,
     asar: true,
     prune: true,
-    electronZipDir: 'D:\\electron-zips',
+    ...(electronZipDir ? { electronZipDir } : {}),
     icon: icon,
     appVersion: pkg.version,
     appCopyright: 'CrossDesk helpdesk',
@@ -35,6 +44,7 @@ for (const item of roles) {
       : undefined,
     ignore: [
       /^\/dist/,
+      /^\/dist-final/,
       /^\/node_modules\/\.cache/,
       /^\/\.git/,
       /^\/README\.md$/,

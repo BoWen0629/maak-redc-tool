@@ -13,10 +13,5 @@
   "devDependencies": {
     "@electron/packager": "^18.4.0",
     "electron": "^38.0.0"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "electron"
-    ]
   }
 }
