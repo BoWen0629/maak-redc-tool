@@ -4,7 +4,8 @@
 
 > 本项目负责排队、客服账号、权限、审计和连接编排；真正的远程画面、键鼠控制和文件传输由 [CrossDesk](https://github.com/kunkundi/crossdesk) 提供。
 
-完整的开发环境、构建步骤、已知限制和恢复清单见 [HANDOFF.md](HANDOFF.md)。
+完整的开发环境、构建步骤、已知限制和恢复清单见 [HANDOFF.md](HANDOFF.md)；
+把系统交付给别的客户、部署到对方服务器，见 [docs/DELIVERY.md](docs/DELIVERY.md)。
 
 ## 功能
 
@@ -193,15 +194,26 @@ cert_file_path = <导出的根证书路径>
 
 - 基础配置（监听地址、端口、`BASE_URL`、证书、加密密钥）来自 `.env`；
 - CrossDesk 信令地址与 ICE 配置可以在客服端「系统设置」页热更新，保存在本实例自己的 SQLite 中，只影响当前实例，不需要改代码或重新打包客户端；
-- 初始化一台新服务器时，用配置生成器生成 `.env`：
+- 初始化一台新服务器，用安装向导一次性生成 `.env`、systemd 单元和 nginx 站点：
+
+```bash
+node scripts/install.mjs --mode systemd \
+  --domain desk.example.com \
+  --signaling wss://signal.example.com:9099 \
+  --app-dir /opt/helpdesk
+```
+
+`--mode docker --domain ...` 生成 Docker Compose + Caddy 方案所需的 `.env`；
+`--ip 203.0.113.10 --no-https` 是没有域名时的临时 HTTP 方案。管理员密码、
+`CREDENTIALS_KEY` 缺省都会随机生成并打印一次，请立即保存。`--print` 只打印不写文件。
+完整步骤见 [docs/DELIVERY.md](docs/DELIVERY.md)。
+
+更底层的批量写法（只生成 `.env`）仍然可用：
 
 ```powershell
-# 先复制模板，再改里面的 BASE_URL / CROSSDESK_SIGNALING_URL
 Copy-Item deploy/instance.example.json deploy/instance.json
 node scripts/configure.mjs --profile deploy/instance.json
 ```
-
-未填写的 `ADMIN_PASSWORD`、`CREDENTIALS_KEY` 会自动随机生成并打印一次，请立即保存。`--print-only` 只打印结果不写文件；目标文件默认是当前目录的 `.env`，可用 `--env` 指定。
 
 | 设置项 | 存储位置 | 生效方式 |
 | --- | --- | --- |
@@ -212,6 +224,9 @@ node scripts/configure.mjs --profile deploy/instance.json
 每台服务器部署一套独立实例（独立数据库），不要多台服务器共用一个实例的队列。
 
 ## 生产部署（Docker Compose + Caddy）
+
+> 推荐直接用 `node scripts/install.mjs --mode docker --domain help.example.com` 生成 `.env`，
+> 再执行下面的 compose 命令。完整的交付与验收步骤见 [docs/DELIVERY.md](docs/DELIVERY.md)。
 
 ### 1. 准备域名和服务器
 
@@ -290,7 +305,7 @@ docker run --rm -v crossdesk-helpdesk_helpdesk-data:/data -v "$PWD":/backup \
 
 当前仓库已通过：
 
-- `node --test test/api.test.mjs`：6 个 API 集成测试通过；
+- `node --test`：8 个 API 集成测试通过（含后台系统设置）；
 - 浏览器端到端测试（本地模拟远程）：匿名求助、排队、认领、自动连接、完成、历史，以及客服账号单会话下线通过；
 - 自建 CrossDesk 信令 + WebRTC 真实视频链路已在本机环境跑通。
 
@@ -325,8 +340,10 @@ public/              求助端、客服端、静态资源
 public/remote/       官方 CrossDesk Web 客户端（LGPL-3.0）及嵌入适配层
 desktop/             Electron Windows 求助端 / 客服端及打包脚本
 test/api.test.mjs    Node 内置测试运行器的 API 集成测试
-scripts/             账号创建、实例配置生成（configure.mjs）、浏览器冒烟测试
+scripts/             账号创建、实例配置生成（configure.mjs）、安装向导（install.mjs）、浏览器冒烟测试
+deploy/templates/    systemd 单元与 nginx 站点模板（由 install.mjs 渲染）
 deploy/Caddyfile     Caddy 反向代理与 TLS
+docs/DELIVERY.md     交付部署手册（换服务器、多实例、验收清单）
 compose.yaml         生产编排（应用 + Caddy）
 HANDOFF.md           新电脑恢复与交接说明
 ```
@@ -358,7 +375,7 @@ HANDOFF.md           新电脑恢复与交接说明
 ```bash
 node src/server.js            # 启动
 node --watch src/server.js    # 开发模式
-node --test test/api.test.mjs # API 集成测试（自动启动临时服务）
+node --test                   # API 集成测试（自动启动临时服务，含安装向导用例）
 node scripts/create-agent.js --username demo --display-name 演示客服 --password 1234567890
 ```
 

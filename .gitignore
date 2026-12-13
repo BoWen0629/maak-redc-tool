@@ -19,12 +19,14 @@ test/.local-demo/
 test/.tmp-*
 test/*
 !test/api.test.mjs
+!test/install.test.mjs
 
 # Local research, screenshots and temporary deployment artifacts
 artifacts/
 research/
 tools/
 deploy/instance.json
+deploy/generated/
 test/package-linux/
 test/tools/
 test/*.zip

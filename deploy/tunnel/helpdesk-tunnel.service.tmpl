@@ -1,0 +1,18 @@
+# Optional: expose the local helpdesk through a localhost.run tunnel when the
+# box has no public IP/domain. {{REMOTE_PORT}} is the nginx port (default 80).
+#
+# Install: install -m 644 helpdesk-tunnel.service /etc/systemd/system/
+[Unit]
+Description=localhost.run tunnel for {{SERVICE_NAME}}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{RUN_USER}}
+ExecStart=/usr/bin/ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -R 80:127.0.0.1:{{REMOTE_PORT}} nokey@localhost.run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

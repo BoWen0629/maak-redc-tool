@@ -1,6 +1,0 @@
-[Unit]
-Description=Sync CROSSDESK_SIGNALING_URL with current localhost.run tunnel domain
-
-[Service]
-Type=oneshot
-ExecStart=/usr/local/bin/helpdesk-signal-sync.sh

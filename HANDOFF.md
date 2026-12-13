@@ -38,7 +38,7 @@ Node.js 协助台 ── SQLite（排队、客服账号、加密凭据）
 - 客服单账号单会话：新登录踢掉旧会话；
 - 凭据 AES-256-GCM 加密，会话结束后清除；
 - Node 内置测试 8/8 通过；
-- 实例配置生成器 `scripts/configure.mjs`（按 profile 生成 .env，便于部署到不同服务器）；
+- 交付级解耦：`scripts/install.mjs` 一条命令生成 `.env` + systemd 单元 + nginx 站点；`scripts/configure.mjs` 按 profile 批量生成 `.env`；客户端首启填写服务器地址（或 `DESKTOP_SERVER_URL` 预置）；详见 [docs/DELIVERY.md](docs/DELIVERY.md)；
 - 自建 CrossDesk 信令 + WebRTC 真实视频链路已跑通（客服端 <video> readyState=4）；
 - Windows 求助端/客服端 Electron 包已能启动并复用 Web 页面。
 
@@ -95,8 +95,11 @@ public/
   mock-remote.html       本地模拟远程页
 desktop/                 Electron 双端与打包脚本
 test/api.test.mjs        API 集成测试
-scripts/                 建客服、浏览器/CDP 联调脚本
-deploy/                  Caddy、Nginx、CrossDesk 部署参考
+test/install.test.mjs    安装向导测试
+scripts/                 建客服、配置生成、安装向导、浏览器/CDP 联调脚本
+deploy/templates/        systemd / nginx 模板（由 install.mjs 渲染）
+deploy/tunnel/           仅演示用的 localhost.run 隧道方案
+docs/DELIVERY.md         交付部署手册
 compose.yaml             协助台 + Caddy
 HANDOFF.md               本文件
 ```
@@ -120,7 +123,16 @@ CROSSDESK_SIGNALING_URL=wss://<信令域名>:9099
 
 `CREDENTIALS_KEY` 丢失后，数据库里未完成的请求密码将无法解密。生产环境必须固定保存。
 
-新服务器初始化可以用配置生成器写 `.env`（未填的密码/密钥会随机生成并打印一次）：
+新服务器初始化推荐用安装向导，一次生成 `.env`、systemd 单元和 nginx 站点（未填的密码/密钥会随机生成并打印一次）：
+
+```bash
+node scripts/install.mjs --mode systemd \
+  --domain desk.example.com \
+  --signaling wss://signal.example.com:9099 \
+  --app-dir /opt/helpdesk
+```
+
+只需要 `.env` 时，仍可用配置生成器：
 
 ```powershell
 Copy-Item deploy/instance.example.json deploy/instance.json
@@ -201,7 +213,9 @@ desktop/dist-final/CrossDesk-Customer-win32-x64/
 desktop/dist-final/CrossDesk-Agent-win32-x64/
 ```
 
-打包后的 `config.json` 在 exe 同级目录，修改 `serverUrl` 即可切换服务器，无需重新打包。
+服务端地址的优先级：`HELPDESK_SERVER_URL` 环境变量 > 用户目录 `config.json`（首次启动的设置窗口、
+托盘「设置服务器地址…」写入）> exe 同级的 `config.json`（构建时由 `DESKTOP_SERVER_URL` 预置）。
+不预置时首次启动会弹设置窗口，用户填自己的服务器地址即可，换服务器同样从托盘修改，无需重新打包。
 
 已知注意事项：
 
@@ -213,26 +227,41 @@ desktop/dist-final/CrossDesk-Agent-win32-x64/
 
 ## 8. 部署（Linux）
 
-推荐 Ubuntu 24.04：
+两种方式，推荐先看 [docs/DELIVERY.md](docs/DELIVERY.md) 的验收清单。
+
+**脚本向导（systemd + nginx）**：
+
+```bash
+node scripts/install.mjs --mode systemd --domain desk.example.com \
+  --signaling wss://signal.example.com:9099 --app-dir /opt/helpdesk
+sudo install -m 600 .env /opt/helpdesk/.env
+sudo install -m 644 deploy/generated/helpdesk.service /etc/systemd/system/
+sudo systemctl enable --now helpdesk
+sudo install -m 644 deploy/generated/helpdesk.conf /etc/nginx/sites-available/helpdesk.conf
+sudo ln -sf /etc/nginx/sites-available/helpdesk.conf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+**Docker Compose + Caddy**：
 
 ```bash
 git clone <repo>
 cd crossdesk-helpdesk
-cp .env.example .env
-# 编辑 .env
+node scripts/install.mjs --mode docker --domain desk.example.com \
+  --signaling wss://signal.example.com:9099
 docker compose up -d --build
 docker compose ps
 docker compose logs -f helpdesk
 ```
 
-Caddy 使用 `DOMAIN` 自动申请证书；如果不用 Docker，也可用 `deploy/nginx-helpdesk.conf` + 自管证书。
+Caddy 使用 `DOMAIN` 自动申请证书。
 
 CrossDesk 信令/TURN 是独立部署，不包含在本仓库的 `compose.yaml` 中。
 
 ## 9. 测试
 
 ```powershell
-node --test test/api.test.mjs
+node --test
 ```
 
 浏览器冒烟需要 CDP 和 Mock 服务，示例：
@@ -271,7 +300,7 @@ node scripts/browser-smoke.mjs
 - [ ] 安装 pnpm（仅 Windows 双端开发需要）
 - [ ] `Copy-Item .env.example .env`
 - [ ] 生成新的 `CREDENTIALS_KEY` 和 `ADMIN_PASSWORD`
-- [ ] `node --test test/api.test.mjs`
+- [ ] `node --test`
 - [ ] `node src/server.js`，打开 `/help/` 和 `/agent/`
 - [ ] 需要桌面端时 `cd desktop && pnpm install && pnpm start:customer`
 - [ ] 需要真实远程时配置 CrossDesk 信令/TURN 与客户端根证书

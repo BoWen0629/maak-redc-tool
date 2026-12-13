@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>设置服务器地址</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 26px 28px 22px;
+      font: 14px/1.6 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      color: #1f2937;
+      background: #f4f7fb;
+      user-select: none;
+    }
+    h1 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
+    p.sub { margin: 0 0 18px; color: #6b7280; font-size: 12.5px; }
+    label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+    input {
+      width: 100%;
+      padding: 9px 11px;
+      font: inherit;
+      color: #111827;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      outline: none;
+      user-select: text;
+    }
+    input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+    .hint { margin-top: 8px; color: #6b7280; font-size: 12px; }
+    .error { min-height: 20px; margin-top: 6px; color: #dc2626; font-size: 12.5px; }
+    .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+    button {
+      padding: 8px 18px;
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    button.primary { color: #fff; background: #2563eb; }
+    button.primary:hover { background: #1d4ed8; }
+    button.primary:disabled { background: #93c5fd; cursor: default; }
+    button.ghost { color: #374151; background: #fff; border-color: #d1d5db; }
+    button.ghost:hover { background: #f3f4f6; }
+    .saved { color: #059669; }
+  </style>
+</head>
+<body>
+  <h1>设置服务器地址</h1>
+  <p class="sub">填写这套系统部署所在的地址（客服工作台与求助页面都在该服务器上）。</p>
+  <form id="setup-form" autocomplete="off">
+    <label for="server-url">服务器地址</label>
+    <input id="server-url" name="server-url" type="text" placeholder="https://desk.example.com" spellcheck="false" />
+    <div class="hint">支持 http:// 或 https://，只填地址本身，不要带 /agent/ 之类的路径。</div>
+    <div class="error" id="setup-error"></div>
+    <div class="actions">
+      <button type="button" class="ghost" id="setup-cancel">稍后</button>
+      <button type="submit" class="primary" id="setup-save">保存并连接</button>
+    </div>
+  </form>
+  <script>
+    const form = document.getElementById('setup-form');
+    const input = document.getElementById('server-url');
+    const errorBox = document.getElementById('setup-error');
+    const saveButton = document.getElementById('setup-save');
+    const cancelButton = document.getElementById('setup-cancel');
+
+    function showError(message) {
+      errorBox.textContent = message || '';
+    }
+
+    async function init() {
+      try {
+        const info = await window.helpdeskDesktop.getInfo();
+        if (info && info.serverUrl) input.value = info.serverUrl;
+      } catch {
+        // The preload bridge is always present in production; ignore in tests.
+      }
+      input.focus();
+      input.select();
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      showError('');
+      const value = input.value.trim();
+      if (!value) {
+        showError('请输入服务器地址');
+        input.focus();
+        return;
+      }
+      saveButton.disabled = true;
+      try {
+        const result = await window.helpdeskDesktop.setServerUrl(value);
+        if (result && result.ok) {
+          saveButton.textContent = '已保存';
+          saveButton.classList.add('saved');
+          await window.helpdeskDesktop.closeSetup();
+          return;
+        }
+        showError((result && result.error) || '保存失败，请重试');
+      } catch (error) {
+        showError(error && error.message ? error.message : '保存失败，请重试');
+      } finally {
+        saveButton.disabled = false;
+        if (saveButton.textContent === '已保存') saveButton.textContent = '保存并连接';
+      }
+    });
+
+    cancelButton.addEventListener('click', () => window.helpdeskDesktop.closeSetup());
+    init();
+  </script>
+</body>
+</html>

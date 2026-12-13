@@ -1,0 +1,25 @@
+# systemd unit for the CrossDesk helpdesk server.
+# Rendered by `node scripts/install.mjs --mode systemd`; double-brace tokens are filled in.
+# Install: install -m 644 helpdesk.service /etc/systemd/system/helpdesk.service
+[Unit]
+Description={{SERVICE_NAME}} - CrossDesk helpdesk
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{RUN_USER}}
+Group={{RUN_USER}}
+WorkingDirectory={{APP_DIR}}
+EnvironmentFile={{ENV_FILE}}
+ExecStart={{NODE}} {{APP_DIR}}/src/server.js
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={{DATA_DIR}}
+
+[Install]
+WantedBy=multi-user.target

@@ -1,14 +1,16 @@
-import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import {
+  applyEnvEntries,
+  envEntriesFromLines,
+  generateSecret,
+  parseEnvLines,
+  validateEnvEntry,
+} from "./lib/env-file.mjs";
 
-const URL_KEYS = new Set(["BASE_URL", "CROSSDESK_SIGNALING_URL"]);
-const INT_KEYS = new Set(["PORT", "HEARTBEAT_MS", "OFFLINE_MS", "CLAIM_TIMEOUT_MS", "ADMIN_MAX_ACTIVE"]);
-const BOOL_KEYS = new Set(["TRUST_PROXY", "COOKIE_SECURE", "MOCK_REMOTE"]);
-const JSON_KEYS = new Set(["CROSSDESK_ICE_SERVERS_JSON"]);
-const SECRET_KEYS = new Set(["ADMIN_PASSWORD", "CREDENTIALS_KEY"]);
 const REQUIRED_KEYS = ["NODE_ENV", "HOST", "PORT", "BASE_URL"];
+const SECRET_KEYS = ["ADMIN_PASSWORD", "CREDENTIALS_KEY"];
 
 function usage() {
   console.log(`用法:
@@ -57,76 +59,10 @@ function parseArgs(argv) {
   return result;
 }
 
-function validate(key, value) {
-  if (value === "") return;
-  if (INT_KEYS.has(key) && !/^\d+$/.test(value)) {
-    throw new Error(`${key} 必须是整数，收到：${value}`);
-  }
-  if (BOOL_KEYS.has(key) && !["0", "1", "true", "false"].includes(value)) {
-    throw new Error(`${key} 只能是 0/1/true/false，收到：${value}`);
-  }
-  if (URL_KEYS.has(key)) {
-    let url;
-    try {
-      url = new URL(value);
-    } catch {
-      throw new Error(`${key} 不是合法 URL：${value}`);
-    }
-    if (key === "CROSSDESK_SIGNALING_URL" && !["ws:", "wss:"].includes(url.protocol)) {
-      throw new Error(`${key} 必须是 ws:// 或 wss:// 地址，收到：${value}`);
-    }
-    if (key === "BASE_URL" && !["http:", "https:"].includes(url.protocol)) {
-      throw new Error(`${key} 必须是 http:// 或 https:// 地址，收到：${value}`);
-    }
-  }
-  if (JSON_KEYS.has(key)) {
-    try {
-      const parsed = JSON.parse(value);
-      if (!Array.isArray(parsed)) throw new Error("必须是数组");
-    } catch {
-      throw new Error(`${key} 必须是 JSON 数组`);
-    }
-  }
-}
-
-function parseEnvFile(content) {
-  return content.replace(/^\uFEFF/, "").split(/\r?\n/);
-}
-
-function envValueFor(lines, key) {
-  const prefix = `${key}=`;
-  for (const line of lines) {
-    if (line.startsWith(prefix)) return line.slice(prefix.length);
-  }
-  return undefined;
-}
-
-function applyEntries(lines, entries) {
-  const remaining = new Map(entries);
-  const output = lines.map((line) => {
-    for (const [key, value] of remaining) {
-      if (line.startsWith(`${key}=`)) {
-        remaining.delete(key);
-        return `${key}=${value}`;
-      }
-    }
-    return line;
-  });
-  while (output.length && output[output.length - 1].trim() === "") output.pop();
-  for (const [key, value] of remaining) {
-    output.push(`${key}=${value}`);
-  }
-  return output;
-}
-
-function generateSecret(size) {
-  return randomBytes(size).toString("base64url");
-}
-
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const envPath = path.resolve(args.env || ".env");
-  const existing = fs.existsSync(envPath) ? parseEnvFile(fs.readFileSync(envPath, "utf8")) : [];
+  const existing = fs.existsSync(envPath) ? parseEnvLines(fs.readFileSync(envPath, "utf8")) : [];
 
   const entries = [];
   if (args.profile) {
@@ -150,14 +86,10 @@ function main() {
   if (!entries.length) throw new Error("至少需要一个 --profile 或 --set");
 
   for (const [key, value] of entries) {
-    if (!/^[A-Z][A-Z0-9_]*$/.test(key)) throw new Error(`环境变量名不合法：${key}`);
-    validate(key, value);
+    validateEnvEntry(key, value);
   }
 
-  const merged = new Map(args.force ? [] : existing.map((line) => {
-    const match = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
-    return match ? [match[1], match[2]] : null;
-  }).filter(Boolean));
+  const merged = new Map(args.force ? [] : envEntriesFromLines(existing));
   for (const [key, value] of entries) merged.set(key, value);
 
   const generated = new Map();
@@ -169,8 +101,7 @@ function main() {
     }
   }
 
-  const lines = parseEnvFile(existing.length ? fs.readFileSync(envPath, "utf8") : "");
-  const output = applyEntries(args.force ? [] : lines, [...merged]);
+  const output = applyEnvEntries(args.force ? [] : existing, [...merged]);
   const content = `${output.join("\n").replace(/\n+$/, "")}\n`;
 
   const missing = REQUIRED_KEYS.filter((key) => !merged.get(key));

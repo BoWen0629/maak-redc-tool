@@ -22,12 +22,40 @@ function normalizeRole(value) {
   return String(value || '').toLowerCase() === 'agent' ? 'agent' : 'customer';
 }
 
-function loadConfig() {
-  const defaults = {
-    serverUrl: 'http://127.0.0.1:8787',
-    closeToTray: true,
-    notifications: true,
-  };
+const DEFAULT_CONFIG = {
+  // Empty means "not configured yet": the desktop app shows the server setup
+  // window on first launch, or the value is baked in at packaging time with
+  // DESKTOP_SERVER_URL.
+  serverUrl: '',
+  closeToTray: true,
+  notifications: true,
+};
+
+let config = { ...DEFAULT_CONFIG };
+let serverUrl = '';
+let setupWindow = null;
+
+function userConfigFile() {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+
+function readUserConfig() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(userConfigFile(), 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeUserConfig(patch) {
+  const merged = { ...readUserConfig(), ...patch };
+  fs.mkdirSync(path.dirname(userConfigFile()), { recursive: true });
+  fs.writeFileSync(userConfigFile(), `${JSON.stringify(merged, null, 2)}\n`, { mode: 0o600 });
+  return merged;
+}
+
+function loadPackagedConfig() {
   const candidates = [
     path.join(path.dirname(process.execPath), 'config.json'),
     path.join(process.resourcesPath || '', 'config.json'),
@@ -36,14 +64,32 @@ function loadConfig() {
   for (const file of candidates) {
     try {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-      const config = { ...defaults, ...parsed };
-      config.serverUrl = normalizeServerUrl(config.serverUrl);
-      return config;
+      if (parsed && typeof parsed === 'object') return parsed;
     } catch {
       // Try the next candidate.
     }
   }
-  return defaults;
+  return {};
+}
+
+// Loads env > user config > packaged config and returns true when the app still
+// needs a server address (first-run setup window).
+function applyConfiguration() {
+  const packaged = loadPackagedConfig();
+  const user = readUserConfig();
+  config = { ...DEFAULT_CONFIG, ...packaged, ...user };
+  const candidate = String(process.env.HELPDESK_SERVER_URL || user.serverUrl || packaged.serverUrl || '').trim();
+  if (!candidate) {
+    serverUrl = '';
+    return true;
+  }
+  try {
+    serverUrl = normalizeServerUrl(candidate);
+  } catch {
+    serverUrl = '';
+    return true;
+  }
+  return false;
 }
 
 function normalizeServerUrl(value) {
@@ -71,11 +117,9 @@ function isHttpUrl(value) {
   }
 }
 
-const config = loadConfig();
-const serverUrl = process.env.HELPDESK_SERVER_URL
-  ? normalizeServerUrl(process.env.HELPDESK_SERVER_URL)
-  : config.serverUrl;
-const startUrl = `${serverUrl}/${IS_AGENT ? 'agent/' : 'help/'}?desktop=1&role=${ROLE}`;
+function buildStartUrl() {
+  return `${serverUrl}/${IS_AGENT ? 'agent/' : 'help/'}?desktop=1&role=${ROLE}`;
+}
 const iconPath = path.join(__dirname, 'assets', 'app.ico');
 const trayPath = path.join(__dirname, 'assets', 'tray.png');
 
@@ -215,9 +259,82 @@ function createWindow() {
   mainWindow.webContents.on('render-process-gone', () => {
     if (!isQuitting) mainWindow?.reload();
   });
-  mainWindow.loadURL(startUrl).catch((error) => {
+  mainWindow.loadURL(buildStartUrl()).catch((error) => {
     console.error('Failed to load helpdesk:', error.message);
   });
+}
+
+function openSetupWindow({ firstRun = false } = {}) {
+  if (setupWindow) {
+    if (setupWindow.isMinimized()) setupWindow.restore();
+    setupWindow.show();
+    setupWindow.focus();
+    return setupWindow;
+  }
+  setupWindow = new BrowserWindow({
+    width: 560,
+    height: 360,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    autoHideMenuBar: true,
+    center: true,
+    title: `设置服务器地址 - ${PRODUCT_NAME}`,
+    backgroundColor: '#f4f7fb',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      devTools: !app.isPackaged,
+    },
+  });
+  setupWindow.setMenuBarVisibility(false);
+  setupWindow.on('closed', () => {
+    setupWindow = null;
+    // First run: if the user closed the window without saving anything, quit
+    // instead of leaving a windowless background process behind.
+    if (firstRun && !serverUrl && !mainWindow) {
+      isQuitting = true;
+      app.quit();
+    }
+  });
+  setupWindow.loadFile(path.join(__dirname, 'assets', 'setup.html')).catch((error) => {
+    console.error('Failed to load setup window:', error.message);
+  });
+  return setupWindow;
+}
+
+function applyServerUrl(value) {
+  let normalized;
+  try {
+    normalized = normalizeServerUrl(value);
+  } catch {
+    return { ok: false, error: '请输入 http:// 或 https:// 开头的服务器地址，例如 http://desk.example.com' };
+  }
+  try {
+    writeUserConfig({ serverUrl: normalized });
+  } catch (error) {
+    return { ok: false, error: `保存配置失败：${error.message}` };
+  }
+  serverUrl = normalized;
+  config = { ...config, serverUrl: normalized };
+  if (setupWindow) {
+    const window = setupWindow;
+    setupWindow = null;
+    window.close();
+  }
+  if (!mainWindow) {
+    createWindow();
+  } else {
+    mainWindow.loadURL(buildStartUrl()).catch((error) => {
+      console.error('Failed to load helpdesk:', error.message);
+    });
+    showWindow();
+  }
+  return { ok: true, serverUrl: normalized };
 }
 
 function createTray() {
@@ -227,6 +344,7 @@ function createTray() {
   tray.setToolTip(PRODUCT_NAME);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: `打开${PRODUCT_NAME}`, click: showWindow },
+    { label: '设置服务器地址…', click: () => openSetupWindow() },
     { type: 'separator' },
     { label: '刷新页面', click: () => mainWindow?.reload() },
     { label: '退出', click: () => { isQuitting = true; app.quit(); } },
@@ -262,6 +380,8 @@ function installApplicationMenu() {
         { label: '显示主窗口', accelerator: 'CmdOrCtrl+Shift+H', click: showWindow },
         { label: '刷新', accelerator: 'CmdOrCtrl+R', click: () => mainWindow?.reload() },
         { type: 'separator' },
+        { label: '设置服务器地址…', click: () => openSetupWindow() },
+        { type: 'separator' },
         { label: '退出', accelerator: 'CmdOrCtrl+Q', click: () => { isQuitting = true; app.quit(); } },
       ],
     },
@@ -289,9 +409,15 @@ function registerIpc() {
     role: ROLE,
     productName: PRODUCT_NAME,
     serverUrl,
+    configured: Boolean(serverUrl),
     version: app.getVersion(),
     packaged: app.isPackaged,
   }));
+  ipcMain.handle('desktop:set-server-url', (_event, value) => applyServerUrl(String(value || '')));
+  ipcMain.handle('desktop:close-setup', () => {
+    setupWindow?.close();
+    return true;
+  });
   ipcMain.handle('desktop:read-identity', async () => {
     const helper = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'identity-helper.ps1');
     if (!fs.existsSync(helper)) return { ok: false, error: 'identity helper missing' };
@@ -340,12 +466,20 @@ if (!app.requestSingleInstanceLock()) {
     // Keep the tray process alive so customer heartbeats and agent SSE continue.
   });
   app.whenReady().then(() => {
+    const needsSetup = applyConfiguration();
     configureSession();
     registerIpc();
     menuSafeInstall();
-    createWindow();
     createTray();
-    app.on('activate', showWindow);
+    if (needsSetup) {
+      openSetupWindow({ firstRun: true });
+    } else {
+      createWindow();
+    }
+    app.on('activate', () => {
+      if (serverUrl) showWindow();
+      else openSetupWindow({ firstRun: true });
+    });
   }).catch((error) => {
     console.error(error);
     app.quit();

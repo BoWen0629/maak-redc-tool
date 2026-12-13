@@ -1,5 +1,5 @@
 [Unit]
-Description=Periodically sync CrossDesk helpdesk signaling URL
+Description=Periodically sync the CrossDesk helpdesk signaling URL
 
 [Timer]
 OnBootSec=60

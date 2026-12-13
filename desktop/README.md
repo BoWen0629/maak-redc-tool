@@ -24,17 +24,30 @@ pnpm start:agent
 
 ## 服务器地址
 
-默认地址在 `desktop/config.json`：
+客户端不再绑死任何服务器，按优先级读取：
 
-```json
-{
-  "serverUrl": "http://127.0.0.1:8787",
-  "closeToTray": true,
-  "notifications": true
-}
+1. 环境变量 `HELPDESK_SERVER_URL`（临时覆盖，开发调试用）
+2. 用户目录 `config.json`（在设置窗口里保存的地址，位于 `%APPDATA%\CrossDesk 求助端\config.json` / `%APPDATA%\CrossDesk 客服端\config.json`）
+3. exe 同级 `config.json`（随安装包分发；为空表示首次启动时询问）
+
+### 首次启动
+
+打包后的客户端如果 `config.json` 里的 `serverUrl` 为空（默认如此），第一次启动会弹出**设置服务器地址**窗口，填好 `https://desk.example.com` 保存即可，之后从托盘「设置服务器地址…」或菜单「文件 → 设置服务器地址…」都能随时修改。
+
+### 打包时预置服务器地址
+
+给客户交付时可以把地址直接打进安装包，最终用户完全不需要配置：
+
+```powershell
+$env:DESKTOP_SERVER_URL = "https://desk.customer.com"
+pnpm build
 ```
 
-打包后，`config.json` 会放在 exe 同级目录。现场部署时只改这个文件，不需要重新打包。
+不设置该变量就打包，则会得到一个「首次启动让用户填写地址」的通用版本。
+
+### 开发
+
+`desktop/config.json` 保留 `http://127.0.0.1:8787`，`pnpm start:customer` / `pnpm start:agent` 直接连本地服务，不会弹设置窗口。
 
 也支持临时覆盖：
 

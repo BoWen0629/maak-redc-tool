@@ -9,4 +9,6 @@ contextBridge.exposeInMainWorld('helpdeskDesktop', Object.freeze({
   quit: () => ipcRenderer.invoke('desktop:quit'),
   getInfo: () => ipcRenderer.invoke('desktop:get-info'),
   readIdentity: () => ipcRenderer.invoke('desktop:read-identity'),
+  setServerUrl: (url) => ipcRenderer.invoke('desktop:set-server-url', String(url || '')),
+  closeSetup: () => ipcRenderer.invoke('desktop:close-setup'),
 }));
