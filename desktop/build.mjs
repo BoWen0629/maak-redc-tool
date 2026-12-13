@@ -62,6 +62,7 @@ const appPaths = await packager({
   ignore: [
     /^\/dist/,
     /^\/dist-final/,
+    /^\/\.cache/,
     /^\/node_modules\/\.cache/,
     /^\/\.git/,
     /^\/README\.md$/,
