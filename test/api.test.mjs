@@ -293,3 +293,104 @@ test("logging in again revokes the previous agent single session", async () => {
   assert.equal(newSession.response.status, 200);
   assert.equal(newSession.data.agent.username, "admin");
 });
+
+async function adminLogin() {
+  const login = await request("/api/auth/login", {
+    method: "POST",
+    body: { username: "admin", password: ADMIN_PASSWORD },
+  });
+  assert.equal(login.response.status, 200);
+  return { cookie: login.cookie, csrf: login.data.csrf };
+}
+
+test("runtime settings default to env and can be overridden then reset", async () => {
+  const admin = await adminLogin();
+
+  const initial = await request("/api/admin/settings", { cookie: admin.cookie });
+  assert.equal(initial.response.status, 200);
+  assert.equal(initial.data.settings.signalingUrl, "wss://signaling.test:9099");
+  assert.equal(initial.data.settings.signalingUrlSource, "env");
+  assert.equal(initial.data.settings.instance.baseUrl, BASE);
+
+  const updated = await request("/api/admin/settings", {
+    method: "POST",
+    cookie: admin.cookie,
+    csrf: admin.csrf,
+    body: {
+      signalingUrl: "wss://desk-2.example.com:9099/",
+      iceServers: [{ urls: ["turn:turn.example.com:3478"], username: "u", credential: "p" }],
+    },
+  });
+  assert.equal(updated.response.status, 200);
+  assert.equal(updated.data.settings.signalingUrl, "wss://desk-2.example.com:9099");
+  assert.equal(updated.data.settings.signalingUrlSource, "database");
+  assert.equal(updated.data.settings.iceServers[0].urls[0], "turn:turn.example.com:3478");
+  assert.equal(updated.data.settings.updatedBy, "admin");
+
+  const runtime = await fetch(`${BASE}/remote/runtime-config.js`, {
+    headers: { cookie: admin.cookie },
+  });
+  assert.equal(runtime.status, 200);
+  const runtimeText = await runtime.text();
+  assert.match(runtimeText, /desk-2\.example\.com:9099/);
+  assert.match(runtimeText, /turn:turn\.example\.com:3478/);
+
+  const badUrl = await request("/api/admin/settings", {
+    method: "POST",
+    cookie: admin.cookie,
+    csrf: admin.csrf,
+    body: { signalingUrl: "https://not-a-signal-url" },
+  });
+  assert.equal(badUrl.response.status, 400);
+
+  const badIce = await request("/api/admin/settings", {
+    method: "POST",
+    cookie: admin.cookie,
+    csrf: admin.csrf,
+    body: { signalingUrl: "wss://desk-2.example.com:9099", iceServers: "{not json" },
+  });
+  assert.equal(badIce.response.status, 400);
+
+  const reset = await request("/api/admin/settings", {
+    method: "POST",
+    cookie: admin.cookie,
+    csrf: admin.csrf,
+    body: { signalingUrl: "", iceServers: "" },
+  });
+  assert.equal(reset.response.status, 200);
+  assert.equal(reset.data.settings.signalingUrlSource, "env");
+  assert.equal(reset.data.settings.signalingUrl, "wss://signaling.test:9099");
+  assert.equal(reset.data.settings.iceServers, null);
+});
+
+test("runtime settings are admin only and require csrf", async () => {
+  const admin = await adminLogin();
+  const created = await request("/api/admin/agents", {
+    method: "POST",
+    cookie: admin.cookie,
+    csrf: admin.csrf,
+    body: {
+      username: "settings-agent",
+      displayName: "普通客服",
+      password: "Settings-Agent-2026",
+      role: "agent",
+    },
+  });
+  assert.equal(created.response.status, 201);
+
+  const agentLogin = await request("/api/auth/login", {
+    method: "POST",
+    body: { username: "settings-agent", password: "Settings-Agent-2026" },
+  });
+  assert.equal(agentLogin.response.status, 200);
+
+  const forbidden = await request("/api/admin/settings", { cookie: agentLogin.cookie });
+  assert.equal(forbidden.response.status, 403);
+
+  const noCsrf = await request("/api/admin/settings", {
+    method: "POST",
+    cookie: agentLogin.cookie,
+    body: { signalingUrl: "wss://evil.example.com:9099" },
+  });
+  assert.equal(noCsrf.response.status, 403);
+});

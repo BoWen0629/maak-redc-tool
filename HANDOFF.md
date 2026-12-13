@@ -34,10 +34,11 @@ Node.js 协助台 ── SQLite（排队、客服账号、加密凭据）
 
 - 匿名求助：无需客户账号，浏览器 Cookie 绑定请求，可刷新恢复；
 - 实时队列：SSE 推送、等待时间、排队人数、离线/过期状态；
-- 客服端：登录、队列、认领、自动连接 iframe、完成/释放、历史、账号管理；
+- 客服端：登录、队列、认领、自动连接 iframe、完成/释放、历史、账号管理、系统设置（后台热更新信令地址/ICE，无需改 .env 或重启）；
 - 客服单账号单会话：新登录踢掉旧会话；
 - 凭据 AES-256-GCM 加密，会话结束后清除；
-- Node 内置测试 6/6 通过；
+- Node 内置测试 8/8 通过；
+- 实例配置生成器 `scripts/configure.mjs`（按 profile 生成 .env，便于部署到不同服务器）；
 - 自建 CrossDesk 信令 + WebRTC 真实视频链路已跑通（客服端 <video> readyState=4）；
 - Windows 求助端/客服端 Electron 包已能启动并复用 Web 页面。
 
@@ -119,6 +120,13 @@ CROSSDESK_SIGNALING_URL=wss://<信令域名>:9099
 
 `CREDENTIALS_KEY` 丢失后，数据库里未完成的请求密码将无法解密。生产环境必须固定保存。
 
+新服务器初始化可以用配置生成器写 `.env`（未填的密码/密钥会随机生成并打印一次）：
+
+```powershell
+Copy-Item deploy/instance.example.json deploy/instance.json
+node scripts/configure.mjs --profile deploy/instance.json
+```
+
 ## 6. 真实 CrossDesk 联调
 
 ### 6.1 服务端
@@ -157,6 +165,8 @@ CROSSDESK_ICE_SERVERS_JSON=
 ```
 
 如果服务端下发 TURN 凭据，通常不需要手工填 ICE。
+
+这两项也可以不改 `.env`：管理员登录客服端后，在「系统设置」页填写并保存即可，立即对本实例的新会话生效，覆盖值存储在 SQLite 的 `settings` 表，可一键恢复为环境变量默认值。一个实例连一套 CrossDesk；换服务器就部署新实例（独立数据库 + 独立 `BASE_URL`），在各自后台填各自的信令地址。
 
 ### 6.4 验收
 

@@ -133,7 +133,7 @@ CROSSDESK_ICE_SERVERS_JSON=[{"urls":["turn:<TURN域名>:3478?transport=udp"],"us
 
 `CROSSDESK_SIGNALING_URL` 是**浏览器**访问的地址，必须公网可达；不能写容器内的 `localhost`。如果 CrossDesk 服务端会自动下发 TURN 凭据，通常不需要手动设置 `CROSSDESK_ICE_SERVERS_JSON`。
 
-重启后，客服端嵌入的官方 Web 客户端会使用该信令地址。
+修改 `.env` 后需要重启服务。如果不想改 `.env`、不想重启，也可以登录客服端后在「系统设置」页直接修改信令地址和 ICE 配置（见下一节）。
 
 ### 3. 配置求助者的 CrossDesk 客户端
 
@@ -186,6 +186,30 @@ cert_file_path = <导出的根证书路径>
 此时客服认领请求后，远程区域会显示真实桌面画面，`<video>` 的 `readyState` 为 4、分辨率为 1920×1080。
 
 当前开发环境仍然通过 `http://<服务器IP>` 访问本系统；正式对外使用前，按下一节配置域名和 HTTPS。
+
+### 6. 换服务器 / 多实例部署
+
+本系统把「实例相关的配置」和代码分开，同一份代码可以部署到不同服务器，各自连各自的 CrossDesk 服务端：
+
+- 基础配置（监听地址、端口、`BASE_URL`、证书、加密密钥）来自 `.env`；
+- CrossDesk 信令地址与 ICE 配置可以在客服端「系统设置」页热更新，保存在本实例自己的 SQLite 中，只影响当前实例，不需要改代码或重新打包客户端；
+- 初始化一台新服务器时，用配置生成器生成 `.env`：
+
+```powershell
+# 先复制模板，再改里面的 BASE_URL / CROSSDESK_SIGNALING_URL
+Copy-Item deploy/instance.example.json deploy/instance.json
+node scripts/configure.mjs --profile deploy/instance.json
+```
+
+未填写的 `ADMIN_PASSWORD`、`CREDENTIALS_KEY` 会自动随机生成并打印一次，请立即保存。`--print-only` 只打印结果不写文件；目标文件默认是当前目录的 `.env`，可用 `--env` 指定。
+
+| 设置项 | 存储位置 | 生效方式 |
+| --- | --- | --- |
+| `BASE_URL`、端口、证书 | `.env` | 重启服务 |
+| CrossDesk 信令地址 | 后台「系统设置」优先，未设置时回落到 `.env` | 保存后新会话立即生效 |
+| ICE 服务器 | 同上 | 保存后新会话立即生效 |
+
+每台服务器部署一套独立实例（独立数据库），不要多台服务器共用一个实例的队列。
 
 ## 生产部署（Docker Compose + Caddy）
 
@@ -282,8 +306,8 @@ docker run --rm -v crossdesk-helpdesk_helpdesk-data:/data -v "$PWD":/backup \
 | `CREDENTIALS_KEY` | 开发模式自动生成 | 凭据加密主密钥，生产必须显式设置 |
 | `ADMIN_USERNAME` | `admin` | 初始管理员用户名 |
 | `ADMIN_PASSWORD` | 空 | 初始管理员密码；为空时生成一次性密码文件 |
-| `CROSSDESK_SIGNALING_URL` | `wss://api.crossdesk.cn:9099` | 浏览器使用的 CrossDesk 信令地址 |
-| `CROSSDESK_ICE_SERVERS_JSON` | 空 | 可选的浏览器 ICE 配置 JSON |
+| `CROSSDESK_SIGNALING_URL` | `wss://api.crossdesk.cn:9099` | 浏览器使用的 CrossDesk 信令地址（默认值，可被后台「系统设置」覆盖） |
+| `CROSSDESK_ICE_SERVERS_JSON` | 空 | 可选的浏览器 ICE 配置 JSON（同上可被覆盖） |
 | `QUEUE_HEARTBEAT_MS` | `5000` | 求助端心跳间隔 |
 | `QUEUE_OFFLINE_MS` | `30000` | 超过该时间无心跳标记离线 |
 | `QUEUE_EXPIRE_MS` | `120000` | 离线后彻底过期 |
@@ -301,7 +325,7 @@ public/              求助端、客服端、静态资源
 public/remote/       官方 CrossDesk Web 客户端（LGPL-3.0）及嵌入适配层
 desktop/             Electron Windows 求助端 / 客服端及打包脚本
 test/api.test.mjs    Node 内置测试运行器的 API 集成测试
-scripts/             账号创建、浏览器冒烟测试
+scripts/             账号创建、实例配置生成（configure.mjs）、浏览器冒烟测试
 deploy/Caddyfile     Caddy 反向代理与 TLS
 compose.yaml         生产编排（应用 + Caddy）
 HANDOFF.md           新电脑恢复与交接说明

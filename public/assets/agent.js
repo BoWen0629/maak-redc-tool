@@ -49,6 +49,7 @@
     claimedAt: 0,
     historyLoading: false,
     agentsLoading: false,
+    settingsLoading: false,
     disableArmedId: null,
     disableTimer: null,
   };
@@ -65,8 +66,13 @@
       "heading-subtitle", "stat-waiting", "stat-assigned", "stat-offline",
       "stat-online", "active-banner", "active-banner-title", "active-banner-meta",
       "active-resume-button", "active-complete-button", "tab-button-queue",
-      "tab-button-history", "tab-button-admin", "tab-queue", "tab-history",
-      "tab-admin", "queue-list", "queue-empty", "queue-count", "offline-section",
+      "tab-button-history", "tab-button-admin", "tab-button-settings", "tab-queue",
+      "tab-history", "tab-admin", "tab-settings", "settings-form",
+      "setting-signaling-url", "setting-ice-servers", "setting-signaling-source",
+      "setting-ice-source", "settings-error", "settings-save-button",
+      "settings-reset-button", "settings-base-url", "settings-version",
+      "settings-mock", "settings-updated",
+      "queue-list", "queue-empty", "queue-count", "offline-section",
       "offline-list", "offline-count", "history-body", "history-refresh-button",
       "agents-body", "create-agent-form", "new-agent-name", "new-agent-username",
       "new-agent-password", "new-agent-role", "create-agent-button",
@@ -199,6 +205,7 @@
 
     const isAdmin = state.agent.role === "admin";
     show(els.tabButtonAdmin, isAdmin);
+    show(els.tabButtonSettings, isAdmin);
     show(els.loginView, false);
     show(els.consoleView, true);
     show(els.loginNotice, false);
@@ -941,8 +948,8 @@
   function activateTab(tabName, options = {}) {
     const isAdmin = state.agent?.role === "admin";
     let tab = tabName;
-    if (!["queue", "history", "admin"].includes(tab)) tab = "queue";
-    if (tab === "admin" && !isAdmin) tab = "queue";
+    if (!["queue", "history", "admin", "settings"].includes(tab)) tab = "queue";
+    if ((tab === "admin" || tab === "settings") && !isAdmin) tab = "queue";
 
     document.querySelectorAll(".tab-btn").forEach((button) => {
       const selected = button.dataset.tab === tab;
@@ -953,6 +960,7 @@
       ["queue", els.tabQueue],
       ["history", els.tabHistory],
       ["admin", els.tabAdmin],
+      ["settings", els.tabSettings],
     ].forEach(([name, panel]) => show(panel, name === tab));
 
     if (options.persist !== false) {
@@ -967,6 +975,7 @@
 
     if (tab === "history") loadHistory();
     if (tab === "admin") loadAgents();
+    if (tab === "settings") loadSettings();
   }
 
   async function loadHistory(options = {}) {
@@ -1119,6 +1128,118 @@
       row.appendChild(actions);
       els.agentsBody.appendChild(row);
     });
+  }
+
+  async function loadSettings(options = {}) {
+    if (!state.agent || state.agent.role !== "admin" || state.settingsLoading) return;
+    state.settingsLoading = true;
+    setText(els.settingsError, "");
+    try {
+      const data = await api("/api/admin/settings");
+      if (!state.agent) return;
+      applySettings(data.settings);
+    } catch (error) {
+      if (error.status === 401) {
+        showLogin({ message: "登录会话已失效，请重新登录。" });
+        return;
+      }
+      if (error.status === 403) {
+        activateTab("queue");
+        toast("当前账号没有系统设置权限", "error");
+        return;
+      }
+      setText(els.settingsError, errorMessage(error));
+      if (!options.silent) toast(errorMessage(error), "error");
+    } finally {
+      state.settingsLoading = false;
+    }
+  }
+
+  function applySettings(settings) {
+    if (!settings) return;
+    els.settingSignalingUrl.value = settings.signalingUrl || "";
+    els.settingIceServers.value = settings.iceServers
+      ? JSON.stringify(settings.iceServers, null, 2)
+      : "";
+    setText(
+      els.settingSignalingSource,
+      settings.signalingUrlSource === "database"
+        ? "当前来源：本实例保存的配置"
+        : "当前来源：环境变量默认值",
+    );
+    setText(
+      els.settingIceSource,
+      settings.iceServers
+        ? settings.iceServersSource === "database"
+          ? "当前来源：本实例保存的配置"
+          : "当前来源：环境变量默认值"
+        : "未配置，使用 CrossDesk 网页客户端内置默认值。",
+    );
+    const instance = settings.instance || {};
+    setText(els.settingsBaseUrl, instance.baseUrl || "—");
+    setText(els.settingsVersion, instance.version ? `v${instance.version}` : "—");
+    setText(els.settingsMock, instance.mockRemote ? "本地模拟（MOCK_REMOTE）" : "真实 CrossDesk 服务器");
+    setText(
+      els.settingsUpdated,
+      settings.updatedAt
+        ? `${formatDateTime(settings.updatedAt)}${settings.updatedBy ? `（${settings.updatedBy}）` : ""}`
+        : "使用环境变量默认值",
+    );
+  }
+
+  async function handleSettingsSave(event) {
+    event.preventDefault();
+    if (!state.agent || state.agent.role !== "admin") return;
+    const signalingUrl = els.settingSignalingUrl.value.trim();
+    const iceServers = els.settingIceServers.value.trim();
+    setText(els.settingsError, "");
+    if (!signalingUrl) {
+      setText(els.settingsError, "信令地址不能为空；要恢复默认请点「恢复环境变量默认」。");
+      els.settingSignalingUrl.focus();
+      return;
+    }
+    setBusy(els.settingsSaveButton, true, "保存中…");
+    try {
+      const data = await api("/api/admin/settings", {
+        method: "POST",
+        csrf: state.csrf,
+        body: { signalingUrl, iceServers },
+      });
+      applySettings(data.settings);
+      toast("配置已保存，新会话立即生效", "success");
+    } catch (error) {
+      if (error.status === 401) {
+        showLogin({ message: "登录会话已失效，请重新登录。" });
+        return;
+      }
+      setText(els.settingsError, errorMessage(error));
+      toast(errorMessage(error), "error");
+    } finally {
+      setBusy(els.settingsSaveButton, false);
+    }
+  }
+
+  async function handleSettingsReset() {
+    if (!state.agent || state.agent.role !== "admin") return;
+    setText(els.settingsError, "");
+    setBusy(els.settingsResetButton, true, "恢复中…");
+    try {
+      const data = await api("/api/admin/settings", {
+        method: "POST",
+        csrf: state.csrf,
+        body: { signalingUrl: "", iceServers: "" },
+      });
+      applySettings(data.settings);
+      toast("已恢复为环境变量默认配置", "success");
+    } catch (error) {
+      if (error.status === 401) {
+        showLogin({ message: "登录会话已失效，请重新登录。" });
+        return;
+      }
+      setText(els.settingsError, errorMessage(error));
+    } finally {
+      setBusy(els.settingsResetButton, false);
+    }
   }
 
   function resetDisableButtons() {
@@ -1338,6 +1459,8 @@
     els.passwordForm.addEventListener("submit", handlePasswordChange);
     els.resetForm.addEventListener("submit", handleReset);
     els.createAgentForm.addEventListener("submit", handleCreateAgent);
+    els.settingsForm.addEventListener("submit", handleSettingsSave);
+    els.settingsResetButton.addEventListener("click", handleSettingsReset);
     els.activeResumeButton.addEventListener("click", () => {
       if (state.activeRequest) openRemote(state.activeRequest);
     });

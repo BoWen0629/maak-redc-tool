@@ -1,0 +1,16 @@
+{
+  "NODE_ENV": "production",
+  "HOST": "127.0.0.1",
+  "PORT": "8787",
+  "BASE_URL": "https://desk.example.com",
+  "TRUST_PROXY": "1",
+  "COOKIE_SECURE": "1",
+  "DATA_DIR": "./data",
+  "DB_PATH": "./data/helpdesk.db",
+  "ADMIN_USERNAME": "admin",
+  "ADMIN_PASSWORD": "",
+  "CREDENTIALS_KEY": "",
+  "CROSSDESK_SIGNALING_URL": "wss://signal.example.com:9099",
+  "CROSSDESK_ICE_SERVERS_JSON": "[]",
+  "MOCK_REMOTE": "0"
+}

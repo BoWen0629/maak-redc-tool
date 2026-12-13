@@ -23,6 +23,8 @@ test/*
 # Local research, screenshots and temporary deployment artifacts
 artifacts/
 research/
+tools/
+deploy/instance.json
 test/package-linux/
 test/tools/
 test/*.zip

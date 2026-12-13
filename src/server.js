@@ -42,6 +42,7 @@ import {
 } from "./queue.js";
 import { createSseHub } from "./sse.js";
 import { serveFile, resolveStaticPath } from "./static.js";
+import { getRuntimeSettings, saveRuntimeSettings } from "./settings.js";
 import {
   HttpError,
   applySecurityHeaders,
@@ -505,6 +506,35 @@ async function handleApi(req, res, url, app) {
     }
   }
 
+  if (pathname === "/api/admin/settings" && method === "GET") {
+    const auth = requireAuth(req);
+    requireAdmin(auth);
+    sendJson(res, 200, { settings: getRuntimeSettings() });
+    return;
+  }
+
+  if (pathname === "/api/admin/settings" && method === "POST") {
+    const auth = requireAuth(req);
+    requireAdmin(auth);
+    requireMutation(req, auth);
+    const body = await readJson(req);
+    const signalingUrl = typeof body.signalingUrl === "string" ? body.signalingUrl : "";
+    const iceServers = typeof body.iceServers === "string"
+      ? body.iceServers
+      : body.iceServers == null
+        ? ""
+        : JSON.stringify(body.iceServers);
+    let settings;
+    try {
+      settings = saveRuntimeSettings({ signalingUrl, iceServers }, auth.agent);
+    } catch (error) {
+      throw new HttpError(400, error.message);
+    }
+    hub.broadcastSnapshot(buildSnapshot());
+    sendJson(res, 200, { settings });
+    return;
+  }
+
   throw new HttpError(404, "接口不存在");
 }
 
@@ -553,9 +583,10 @@ async function handle(req, res, app) {
   if (pathname === "/remote/runtime-config.js") {
     const auth = getAgentSession(req);
     if (!auth) throw new HttpError(401, "请先登录客服端");
+    const runtimeSettings = getRuntimeSettings();
     const runtime = { clientTag: "web" };
-    if (config.signalingUrl) runtime.signalingUrl = config.signalingUrl;
-    if (config.iceServers) runtime.iceServers = config.iceServers;
+    if (runtimeSettings.signalingUrl) runtime.signalingUrl = runtimeSettings.signalingUrl;
+    if (runtimeSettings.iceServers) runtime.iceServers = runtimeSettings.iceServers;
     const script = `window.CROSSDESK_CONFIG = ${JSON.stringify(runtime)};\nwindow.CROSSDESK_EMBED = ${JSON.stringify({ mock: config.mockRemote })};\n`;
     res.writeHead(200, {
       "Content-Type": "text/javascript; charset=utf-8",

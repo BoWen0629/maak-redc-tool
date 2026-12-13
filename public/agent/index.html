@@ -167,6 +167,7 @@
         <button id="tab-button-queue" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="tab-queue" data-tab="queue">实时队列</button>
         <button id="tab-button-history" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-history" data-tab="history">历史会话</button>
         <button id="tab-button-admin" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-admin" data-tab="admin" hidden>账号管理</button>
+        <button id="tab-button-settings" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="tab-settings" data-tab="settings" hidden>系统设置</button>
       </div>
 
       <section id="tab-queue" class="tab-panel" role="tabpanel" aria-labelledby="tab-button-queue">
@@ -269,6 +270,52 @@
                 <p id="create-agent-error" class="form-error" role="alert"></p>
                 <button id="create-agent-button" class="btn btn-dark btn-block" type="submit">创建账号</button>
               </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-button-settings" hidden>
+        <div class="admin-layout">
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>远程连接配置</h3>
+              <p>保存后立即写入本实例，新会话使用新配置；已经打开的远程画面需要刷新一次。</p>
+            </div>
+            <div class="admin-card-body">
+              <form id="settings-form" class="create-agent-form" novalidate>
+                <div class="field">
+                  <label for="setting-signaling-url">CrossDesk 信令地址</label>
+                  <input id="setting-signaling-url" name="signalingUrl" type="text" maxlength="512" placeholder="wss://your-crossdesk-server:9099" autocomplete="off" spellcheck="false" />
+                  <span id="setting-signaling-source" class="hint">加载中…</span>
+                </div>
+                <div class="field">
+                  <label for="setting-ice-servers">ICE 服务器（JSON，可选）</label>
+                  <textarea id="setting-ice-servers" name="iceServers" rows="4" placeholder='[{"urls":["stun:your-server:3478"]}]' spellcheck="false"></textarea>
+                  <span id="setting-ice-source" class="hint">留空时使用环境变量或 CrossDesk 默认值。</span>
+                </div>
+                <p id="settings-error" class="form-error" role="alert"></p>
+                <div class="settings-actions">
+                  <button id="settings-save-button" class="btn btn-dark" type="submit">保存配置</button>
+                  <button id="settings-reset-button" class="btn btn-ghost" type="button">恢复环境变量默认</button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div class="admin-card">
+            <div class="admin-card-head">
+              <h3>实例信息</h3>
+              <p>换服务器时只改这里的信令地址即可，不需要重新打包客户端。</p>
+            </div>
+            <div class="admin-card-body">
+              <div class="settings-meta">
+                <div><span>对外地址</span><strong id="settings-base-url">—</strong></div>
+                <div><span>版本</span><strong id="settings-version">—</strong></div>
+                <div><span>远程模式</span><strong id="settings-mock">—</strong></div>
+                <div><span>最后修改</span><strong id="settings-updated">—</strong></div>
+              </div>
+              <p class="hint">部署到新服务器：执行 <code>node scripts/configure.mjs --profile deploy/instance.json</code> 生成 .env，再按 README 启动服务。</p>
             </div>
           </div>
         </div>

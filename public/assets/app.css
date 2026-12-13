@@ -2302,6 +2302,54 @@ button:disabled {
   font-size: 11px;
 }
 
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-actions .btn {
+  flex: 1 1 160px;
+}
+
+.settings-meta {
+  display: grid;
+  gap: 9px;
+}
+
+.settings-meta > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.settings-meta > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.settings-meta span {
+  color: var(--muted-2);
+  font-size: 10px;
+}
+
+.settings-meta strong {
+  font-size: 10px;
+  font-weight: 700;
+  text-align: right;
+  word-break: break-all;
+}
+
+.create-agent-form .field textarea {
+  min-height: 92px;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 10px;
+  resize: vertical;
+}
+
 .table-actions {
   display: flex;
   flex-wrap: wrap;
