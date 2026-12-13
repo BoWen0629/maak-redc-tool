@@ -43,7 +43,6 @@ const deliveryConfig = brand
     serverUrl: deliveryServerUrl ? new URL(deliveryServerUrl).origin : '',
     role: deliveryRole,
     closeToTray: true,
-    notifications: true,
   };
 
 // 离线打包时可以指定已下载的 Electron ZIP 目录；未指定时由 @electron/packager 自行下载。

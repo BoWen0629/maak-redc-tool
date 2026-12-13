@@ -47,7 +47,6 @@ test('toPackagedConfig 只包含随包下发的字段', () => {
     role: 'customer',
     locked: true,
     closeToTray: true,
-    notifications: true,
   });
 });
 

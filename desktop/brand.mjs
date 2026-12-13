@@ -89,6 +89,5 @@ export function toPackagedConfig(brand) {
     role: brand.role,
     locked: Boolean(brand.locked),
     closeToTray: true,
-    notifications: true,
   };
 }

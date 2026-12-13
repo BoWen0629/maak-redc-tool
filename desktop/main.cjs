@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, screen, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -23,7 +23,6 @@ const DEFAULT_CONFIG = {
   appName: '',
   locked: false,
   closeToTray: true,
-  notifications: true,
   autoLaunch: false,
   crossDeskPromptSkipped: false,
 };
@@ -189,70 +188,10 @@ function showWindow() {
   mainWindow.focus();
 }
 
-function notify(title, body) {
-  if (!config.notifications) return false;
-  const safeTitle = String(title || productName()).slice(0, 80);
-  const safeBody = String(body || '').slice(0, 240);
-  if (Notification.isSupported()) {
-    const notification = new Notification({
-      title: safeTitle,
-      body: safeBody,
-      icon: iconPath,
-      silent: false,
-    });
-    notification.on('click', showWindow);
-    notification.show();
-    return true;
-  }
-  if (tray) {
-    tray.displayBalloon({ title: safeTitle, content: safeBody, iconType: 'info' });
-    return true;
-  }
+// 产品要求：不弹任何系统通知。页面里的 desktop:notify 调用保留为空实现，
+// 以免旧缓存页面调用时报错。
+function notify() {
   return false;
-}
-
-function injectDesktopHelpers() {
-  if (!mainWindow) return;
-  const roleLiteral = JSON.stringify(role);
-  const script = `(() => {
-    if (window.__crossdeskDesktopObserverInstalled) return;
-    window.__crossdeskDesktopObserverInstalled = true;
-    const role = ${roleLiteral};
-    let last = '';
-    const send = (title, body) => {
-      try { window.helpdeskDesktop && window.helpdeskDesktop.notify(title, body); } catch (_) {}
-    };
-    setInterval(() => {
-      let key = '';
-      if (role === 'customer') {
-        const queue = document.getElementById('queue-view');
-        if (!queue || queue.hidden) { last = ''; return; }
-        const final = document.getElementById('queue-final');
-        const finalVisible = !!(final && !final.hidden);
-        const finalTitle = (document.getElementById('final-title')?.textContent || '').trim();
-        const queueTitle = (document.getElementById('queue-title')?.textContent || '').trim();
-        const queueState = (document.getElementById('queue-status-label')?.textContent || '').trim();
-        key = finalVisible ? 'final:' + finalTitle : 'queue:' + queueTitle + ':' + queueState;
-        if (key === last) return;
-        if (finalVisible && /完成|结束|取消|中断/.test(finalTitle)) {
-          send('远程协助', finalTitle);
-        } else if (/客服已接入|已接入/.test(queueTitle + queueState)) {
-          send('客服已接入', '请保持 CrossDesk 运行，客服正在建立远程连接。');
-        }
-      } else {
-        const remoteState = (document.getElementById('remote-state-text')?.textContent || '').trim();
-        const modal = document.getElementById('remote-modal');
-        if (modal && !modal.hidden && remoteState === '已连接') {
-          key = 'remote:connected';
-          if (last !== key) send('远程会话已连接', '客服端已建立远程画面。');
-        } else {
-          key = 'remote:' + remoteState;
-        }
-      }
-      last = key;
-    }, 1500);
-  })()`;
-  mainWindow.webContents.executeJavaScript(script, true).catch(() => {});
 }
 
 function restoredWindowBounds() {
@@ -351,9 +290,6 @@ function createWindow() {
     if (isTrustedUrl(url)) return;
     event.preventDefault();
     if (isHttpUrl(url)) shell.openExternal(url).catch(() => {});
-  });
-  mainWindow.webContents.on('did-finish-load', () => {
-    if (!offlineShown) injectDesktopHelpers();
   });
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, _description, url, isMainFrame) => {
     // -3 = ERR_ABORTED (navigation superseded by another load).
@@ -496,7 +432,7 @@ function createTray() {
 }
 
 function configureSession() {
-  const allowed = new Set(['media', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen', 'notifications']);
+  const allowed = new Set(['media', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen']);
   const checkOrigin = (origin) => {
     try {
       return new URL(origin).origin === serverUrl;
@@ -541,15 +477,6 @@ function installApplicationMenu() {
           click: (item) => {
             config = { ...config, closeToTray: item.checked };
             try { writeUserConfig({ closeToTray: item.checked }); } catch {}
-          },
-        },
-        {
-          label: '桌面通知',
-          type: 'checkbox',
-          checked: Boolean(config.notifications),
-          click: (item) => {
-            config = { ...config, notifications: item.checked };
-            try { writeUserConfig({ notifications: item.checked }); } catch {}
           },
         },
         { type: 'separator' },
