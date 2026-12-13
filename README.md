@@ -8,6 +8,23 @@
 把系统交付给别的客户、部署到对方服务器，见 [docs/DELIVERY.md](docs/DELIVERY.md)；
 一套代码交付给多家公司（每家公司自己的服务器和安装包），见 [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md)。
 
+## 开源与二次开发
+
+本项目以 **MIT** 协议开源，欢迎 Fork、改造和二次开发：<https://github.com/BoWen0629/maak-redc-tool>
+
+```bash
+git clone https://github.com/BoWen0629/maak-redc-tool.git
+cd maak-redc-tool
+cp .env.example .env
+npm start        # 需要 Node.js 24+；求助端 http://127.0.0.1:8787/help/
+```
+
+- **技术栈**：Node.js 24（内置 `node:sqlite`，无运行时第三方依赖）+ 原生 ES Modules；前端无框架；桌面端 Electron + NSIS。
+- **代码入口**：`src/server.js`（路由与 API）、`src/queue.js`（排队状态机）、`src/db.js`（SQLite 迁移）、`public/`（求助端 / 客服端）、`desktop/`（Windows 客户端与打包）、`scripts/`（安装、试用实例、升级）。
+- **二次开发建议**：产品名、Logo、公司信息通过管理员品牌模式（`desktop/brand.mjs` + `brands/*.json`）修改，不要直接改 `public/remote/`（官方客户端）。
+- **文档索引**：[docs/DELIVERY.md](docs/DELIVERY.md) 交付部署 · [docs/AI-TRIAL-HANDBOOK.md](docs/AI-TRIAL-HANDBOOK.md) AI 部署手册 · [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md) 多公司品牌包 · [docs/remote-connection.md](docs/remote-connection.md) 远程连接架构 · [HANDOFF.md](HANDOFF.md) 开发交接。
+- **第三方组件**：CrossDesk（GPL-3.0）、CrossDesk Web Client（LGPL-3.0），许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，重新分发时请保留。
+
 ## 功能
 
 - 求助端 Web/PWA：免安装、**无需注册账号**，填写 CrossDesk 设备 ID、连接密码和问题描述后直接进入队列。
