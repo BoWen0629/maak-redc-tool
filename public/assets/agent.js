@@ -312,7 +312,7 @@
 
     let source;
     try {
-      source = new EventSource("/api/agent/events");
+      source = new EventSource(window.HelpdeskUI.helpdeskUrl("/api/agent/events"));
     } catch {
       setSse("offline", "实时连接不可用");
       return;

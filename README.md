@@ -230,6 +230,17 @@ node scripts/configure.mjs --profile deploy/instance.json
 
 每台服务器部署一套独立实例（独立数据库），不要多台服务器共用一个实例的队列。
 
+### 7. 给客户开试用环境（一条命令 / AI 可调用）
+
+如果客户暂时没有自己的服务器，可以在你现有服务器上开一套**独立试用实例**（独立端口、数据库、密钥、管理员和 systemd 服务），一条命令完成：
+
+```bash
+sudo node scripts/trial-instance.mjs --name acme --json
+```
+
+默认对外地址是 `http://<公网IP>/t/acme/`（子路径模式，不需要域名、不受未备案域名拦截），返回 JSON 里带管理员账号密码，直接交给客户即可。用完 `--destroy` 一键清理。
+完整参数、JSON 约定和给 AI 代理的调用约束见 [docs/AI-DEPLOY.md](docs/AI-DEPLOY.md)。
+
 ## 生产部署（Docker Compose + Caddy）
 
 > 推荐直接用 `node scripts/install.mjs --mode docker --domain help.example.com` 生成 `.env`，

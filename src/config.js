@@ -56,6 +56,22 @@ if (!["http:", "https:"].includes(baseUrl.protocol)) {
   throw new Error("BASE_URL must use http or https");
 }
 
+/**
+ * 反向代理把实例挂在子路径下时（例如 http://1.2.3.4/t/demo/），
+ * BASE_URL 的 pathname 就是实例前缀；这里统一成 "" 或 "/a/b" 形式。
+ */
+export function normalizeBasePath(raw) {
+  const value = String(raw || "").trim();
+  if (!value || value === "/") return "";
+  if (!value.startsWith("/")) throw new Error(`BASE_PATH 必须以 / 开头：${value}`);
+  if (value.includes("..") || value.includes("//") || /[?#\s]/.test(value)) {
+    throw new Error(`BASE_PATH 不合法：${value}`);
+  }
+  return value.replace(/\/+$/, "");
+}
+
+const basePath = normalizeBasePath(process.env.BASE_PATH || baseUrl.pathname);
+
 const dataDir = resolvePath(process.env.DATA_DIR, "data");
 const dbPath = resolvePath(process.env.DB_PATH, "data/helpdesk.db");
 fs.mkdirSync(dataDir, { recursive: true });
@@ -65,6 +81,7 @@ export const config = {
   isProduction: nodeEnv === "production",
   baseUrl,
   baseUrlString: baseUrl.origin,
+  basePath,
   host: process.env.HOST || "127.0.0.1",
   port: integer(process.env.PORT, 8787),
   dataDir,

@@ -37,6 +37,18 @@ export function resolveStaticPath(root, pathname) {
   return candidate;
 }
 
+/**
+ * 子路径部署（BASE_URL 带 pathname）时，页面里的绝对链接需要补上前缀。
+ * 同时把前缀注入全局变量，动态请求（fetch/EventSource）从这里拼 URL。
+ */
+export function rewriteHtml(text, basePath) {
+  if (!basePath) return text;
+  const injection = `<script>window.__HELPDESK_BASE__=${JSON.stringify(basePath)};</script>`;
+  return text
+    .replace(/(href|src|action)="\/(?!\/)/g, `$1="${basePath}/`)
+    .replace(/<head([^>]*)>/i, (match, attributes) => `<head${attributes}>${injection}`);
+}
+
 export function serveFile(req, res, filePath, options = {}) {
   let stat;
   try {
@@ -54,10 +66,13 @@ export function serveFile(req, res, filePath, options = {}) {
   }
   if (!stat.isFile()) throw new HttpError(404, "页面不存在");
 
-  const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+  const basePath = options.basePath || "";
+  const isHtml = path.extname(filePath).toLowerCase() === ".html";
+  const body = isHtml && basePath ? rewriteHtml(fs.readFileSync(filePath, "utf8"), basePath) : null;
+  const etag = `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}${basePath ? `-${Buffer.byteLength(basePath)}` : ""}"`;
   const headers = {
     "Content-Type": MIME_TYPES[path.extname(filePath).toLowerCase()] || "application/octet-stream",
-    "Content-Length": stat.size,
+    "Content-Length": body ? Buffer.byteLength(body) : stat.size,
     "Last-Modified": stat.mtime.toUTCString(),
     ETag: etag,
     "Cache-Control": options.cacheControl || "no-cache",
@@ -79,6 +94,10 @@ export function serveFile(req, res, filePath, options = {}) {
     return;
   }
 
+  if (body) {
+    res.end(body);
+    return;
+  }
   const stream = fs.createReadStream(filePath);
   stream.on("error", (error) => {
     console.error("[static]", error);

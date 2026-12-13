@@ -57,6 +57,12 @@
     if (node) node.hidden = !visible;
   }
 
+  // 实例挂在反向代理子路径下时，页面绝对路径需要补前缀（static.js 注入）。
+  function helpdeskUrl(path) {
+    const base = window.__HELPDESK_BASE__ || "";
+    return base + path;
+  }
+
   async function api(path, options = {}) {
     const headers = new Headers(options.headers || {});
     if (options.body !== undefined && !(options.body instanceof FormData)) {
@@ -72,7 +78,7 @@
 
     let response;
     try {
-      response = await fetch(path, {
+      response = await fetch(helpdeskUrl(path), {
         method: options.method || "GET",
         headers,
         body: options.body,
@@ -259,6 +265,7 @@
     formatDateTime,
     formatDuration,
     formatTime,
+    helpdeskUrl,
     initials,
     initPasswordToggle,
     isStaticPreview,

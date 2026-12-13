@@ -54,3 +54,5 @@ Thumbs.db
 !test/ico.test.mjs
 
 desktop/signing/
+!test/trial.test.mjs
+!test/basepath.test.mjs

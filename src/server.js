@@ -112,7 +112,7 @@ function appendSetCookie(res, cookie) {
 function setAgentCookie(res, token) {
   appendSetCookie(res, serializeCookie(AGENT_COOKIE, token, {
     maxAge: config.agentSessionTtlMs,
-    path: "/",
+    path: config.basePath || "/",
     sameSite: "Lax",
     secure: config.secureCookies,
     httpOnly: true,
@@ -121,7 +121,7 @@ function setAgentCookie(res, token) {
 
 function clearAgentCookie(res) {
   appendSetCookie(res, clearCookie(AGENT_COOKIE, {
-    path: "/",
+    path: config.basePath || "/",
     sameSite: "Lax",
     secure: config.secureCookies,
     httpOnly: true,
@@ -135,7 +135,7 @@ function getClientToken(req) {
 function setClientCookie(res, token) {
   appendSetCookie(res, serializeCookie(CLIENT_COOKIE, token, {
     maxAge: config.clientSessionTtlMs,
-    path: "/",
+    path: config.basePath || "/",
     sameSite: "Lax",
     secure: config.secureCookies,
     httpOnly: true,
@@ -180,7 +180,8 @@ function buildSnapshot(agentId = null) {
 }
 
 function redirect(res, location) {
-  res.writeHead(302, { Location: location, "Cache-Control": "no-store" });
+  const target = config.basePath && location.startsWith("/") ? `${config.basePath}${location}` : location;
+  res.writeHead(302, { Location: target, "Cache-Control": "no-store" });
   res.end();
 }
 
@@ -193,7 +194,7 @@ function serveApp(req, res, root, pathname, extraHeaders = {}) {
   res.setHeader("Content-Security-Policy", APP_CSP);
   res.setHeader("X-Frame-Options", "DENY");
   for (const [name, value] of Object.entries(extraHeaders)) res.setHeader(name, value);
-  serveFile(req, res, resolveStaticPath(root, pathname));
+  serveFile(req, res, resolveStaticPath(root, pathname), { basePath: config.basePath });
 }
 
 function serveRemote(req, res, pathname, mock = false) {
@@ -207,10 +208,13 @@ function serveRemote(req, res, pathname, mock = false) {
   if (mock) {
     serveFile(req, res, path.join(config.publicDir, "mock-remote.html"), {
       cacheControl: "no-store",
+      basePath: config.basePath,
     });
     return;
   }
-  serveFile(req, res, resolveStaticPath(config.remoteDir, pathname.replace(/^\/remote/, "")));
+  serveFile(req, res, resolveStaticPath(config.remoteDir, pathname.replace(/^\/remote/, "")), {
+    basePath: config.basePath,
+  });
 }
 
 async function handleApi(req, res, url, app) {
