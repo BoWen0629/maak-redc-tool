@@ -116,7 +116,7 @@ test("health and public config", async () => {
   assert.equal(config.response.status, 200);
   assert.equal(config.data.mockRemote, true);
   assert.ok(config.data.heartbeatMs > 0);
-  assert.equal(config.data.version, "0.1.0");
+  assert.equal(config.data.version, JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
 });
 
 test("anonymous customer can queue, agent can claim and complete", async () => {

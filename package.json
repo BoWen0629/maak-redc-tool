@@ -1,6 +1,6 @@
 {
   "name": "crossdesk-helpdesk",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Remote assistance queue and agent console built around CrossDesk",

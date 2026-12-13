@@ -50,3 +50,4 @@ desktop/*.zip
 Thumbs.db
 .vscode/
 .idea/
+!test/update.test.mjs

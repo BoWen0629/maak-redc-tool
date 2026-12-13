@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+const packageInfo = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+
 function loadDotEnv() {
   const envPath = path.join(ROOT, ".env");
   if (!fs.existsSync(envPath)) return;
@@ -85,7 +87,7 @@ export const config = {
   remoteDir: path.join(ROOT, "public", "remote"),
   secureCookies: baseUrl.protocol === "https:" || bool(process.env.COOKIE_SECURE, false),
   bodyLimit: integer(process.env.REQUEST_BODY_LIMIT, 64 * 1024),
-  version: "0.1.0",
+  version: process.env.APP_VERSION || packageInfo.version,
 };
 
 if (config.isProduction && !config.credentialsKey) {

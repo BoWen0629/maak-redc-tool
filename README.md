@@ -312,11 +312,22 @@ docker run --rm -v crossdesk-helpdesk_helpdesk-data:/data -v "$PWD":/backup \
 
 当前仓库已通过：
 
-- `node --test`：21 个测试通过（API 集成、安装向导、桌面端身份读取）；
+- `node --test`：44 个测试通过（API 集成、安装向导、升级向导、桌面端身份读取、品牌配置）；
 - 浏览器端到端测试（本地模拟远程）：匿名求助、排队、认领、自动连接、完成、历史，以及客服账号单会话下线通过；
 - 自建 CrossDesk 信令 + WebRTC 真实视频链路已在本机环境跑通。
 
 当前已在 Ubuntu 24.04 + Docker 上完成 `crossdesk-server` / `coturn` 自建部署，并验证了真实 CrossDesk 信令、WebRTC 视频和数据通道。客服端与桌面端均使用自建信令；求助端到客服端的完整链路已跑通。本仓库的 `Dockerfile`、`compose.yaml` 和 `deploy/Caddyfile` 仍未在当前机器上做容器构建，正式域名/HTTPS 入口尚未配置。
+
+## 升级已部署实例
+
+已部署到服务器后，用升级向导升级（自动备份代码与 `data/`，健康检查失败自动回滚）：
+
+```bash
+sudo node scripts/update.mjs --check
+sudo node scripts/update.mjs --bundle helpdesk-<版本>.tar.gz
+```
+
+详见 [docs/DELIVERY.md](docs/DELIVERY.md) 第 6 节与第 10 节。
 
 ## 配置项
 
@@ -347,7 +358,7 @@ public/              求助端、客服端、静态资源
 public/remote/       官方 CrossDesk Web 客户端（LGPL-3.0）及嵌入适配层
 desktop/             单程序双身份的 Electron Windows 客户端及打包脚本
 test/api.test.mjs    Node 内置测试运行器的 API 集成测试
-scripts/             账号创建、实例配置生成（configure.mjs）、安装向导（install.mjs）、浏览器冒烟测试
+scripts/             账号创建、实例配置生成（configure.mjs）、安装向导（install.mjs）、升级向导（update.mjs）、浏览器冒烟测试
 deploy/templates/    systemd 单元与 nginx 站点模板（由 install.mjs 渲染）
 deploy/Caddyfile     Caddy 反向代理与 TLS
 docs/DELIVERY.md     交付部署手册（换服务器、多实例、验收清单）

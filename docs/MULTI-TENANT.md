@@ -81,8 +81,8 @@ desktop/dist-final/a-company-customer-win32-x64/     # 客户包
   config.json                                         # {"company":"A 公司","serverUrl":"https://help.a-company.com","role":"customer","locked":true,...}
   resources/crossdesk/CrossDesk-Setup.exe             # 随包内置的官方客户端（约 22MB）
 desktop/dist-final/a-company-agent-win32-x64/         # 客服包
-desktop/dist-final/installers/a-company-customer-Setup-0.1.0.exe   # 客户安装程序（约 150 MB）
-desktop/dist-final/installers/a-company-agent-Setup-0.1.0.exe      # 客服安装程序
+desktop/dist-final/installers/a-company-customer-Setup-1.0.0.exe   # 客户安装程序（约 150 MB）
+desktop/dist-final/installers/a-company-agent-Setup-1.0.0.exe      # 客服安装程序
 ```
 
 安装程序行为：按当前用户安装到 `%LOCALAPPDATA%\Programs\CrossDesk-<公司>`，创建开始菜单和桌面快捷方式、写入「应用和功能」卸载项；不需要管理员权限。卸载只删除安装目录与快捷方式，保留 `%APPDATA%` 里的用户配置（服务器地址是锁定的，卸载重装不会让客户自己改服务器）。

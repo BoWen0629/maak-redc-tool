@@ -169,7 +169,7 @@ test("self-hosted mode selects the self-hosted identity and reports the server",
     [
       "[Settings]",
       "enable_self_hosted = true",
-      "signal_server_host = 111.230.146.51",
+      "signal_server_host = 203.0.113.10",
       "signal_server_port = 9099",
     ].join("\n")
   );
@@ -181,7 +181,7 @@ test("self-hosted mode selects the self-hosted identity and reports the server",
   assert.deepEqual(result.selfHosted, {
     known: true,
     enabled: true,
-    host: "111.230.146.51",
+    host: "203.0.113.10",
     port: 9099,
     source: path.join(root, "cache", "config.ini"),
   });

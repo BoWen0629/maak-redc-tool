@@ -20,6 +20,7 @@
 7. [验收清单](#7-验收清单)
 8. [安全清单](#8-安全清单)
 9. [常见问题](#9-常见问题)
+10. [后期维护与升级](#10-后期维护与升级)
 
 ## 1. 交付物与前置条件
 
@@ -45,6 +46,34 @@
 | 80 / 443 | 客户与客服访问本系统（nginx / Caddy） |
 | 8787（仅本机） | 应用自身监听，不对外开放 |
 | 9099 (TCP) / 3478 / 50000-60000 (UDP) | 仅当自建 CrossDesk 时需要 |
+
+### 1.1 角色分工
+
+| 角色 | 负责 |
+| --- | --- |
+| 客户公司 | 提供服务器（1 核 1G 起）、域名与证书、公司名称与 logo、客服人员名单；决定是否自建 CrossDesk 信令 |
+| 交付方 | 提供源码、部署手册、通用安装包、品牌打包支持；协助首次部署与验收 |
+| 双方共同 | 按第 7 节验收清单逐项确认，并记录实例信息（域名、版本、管理员、备份路径） |
+
+### 1.2 交付物清单
+
+| 交付物 | 形式 | 说明 |
+| --- | --- | --- |
+| 源码 | `maak-redc-tool-<版本>-src.zip` | `git archive` 产物，不含 `.env`、`data/`、依赖 |
+| 服务端 | 源码即可 | Node 24，运行时无第三方 npm 依赖 |
+| 桌面客户端 | `crossdesk-Setup-<版本>.exe` | 通用包，首次启动填写服务器地址 |
+| 品牌客户端 | `<公司>-customer-Setup-<版本>.exe` | 预置服务器地址、锁定求助端，见 [MULTI-TENANT.md](MULTI-TENANT.md) |
+| 文档 | `docs/` | DELIVERY / MULTI-TENANT / remote-connection |
+| 校验和 | `SHA256SUMS.txt` | 校验源码包与安装包 |
+
+### 1.3 30 分钟上线路径
+
+1. 客户提供域名并解析到服务器公网 IP；
+2. 上传源码到 `/opt/helpdesk`，按 2.1 安装 Node 24；
+3. `node scripts/install.mjs --domain <域名>` 生成 `.env`、systemd 单元与 nginx 站点；
+4. 按向导输出安装服务、配置证书（约 10 分钟）；
+5. 打开 `https://<域名>/agent/`，用 `.env` 里的管理员登录；
+6. 可选：打品牌客户端发给客户机 → 按第 7 节验收。
 
 ## 2. 方案 A：systemd + nginx（推荐）
 
@@ -213,22 +242,27 @@ sudo chown -R helpdesk:helpdesk /opt/helpdesk
 
 ## 6. 升级与备份
 
-升级：
+升级统一用 `scripts/update.mjs`（在服务器上以 root / sudo 运行）：
 
 ```bash
-# 先备份
-sudo systemctl stop helpdesk
-sudo tar czf /var/backups/helpdesk-$(date +%F-%H%M).tgz -C /opt helpdesk
+# 1) 交付方发布升级包
+git archive --format=tar.gz -o helpdesk-1.0.1.tar.gz HEAD
 
-# 覆盖代码（不要覆盖 .env 和 data/）
-tar xzf helpdesk-new.tgz -C /tmp
-sudo rsync -a --exclude .env --exclude data/ /tmp/helpdesk/ /opt/helpdesk/
+# 2) 先看现状（版本、服务状态、数据库大小、已有备份）
+sudo node scripts/update.mjs --check
 
-sudo chown -R helpdesk:helpdesk /opt/helpdesk
-sudo systemctl start helpdesk
+# 3) 升级：自动备份代码与 data/，健康检查失败自动回滚
+sudo node scripts/update.mjs --bundle /tmp/helpdesk-1.0.1.tar.gz
+
+# 4) 需要时回滚到某次备份
+sudo node scripts/update.mjs --rollback /opt/backups/helpdesk/20261213-2100
 ```
 
-数据库迁移在启动时自动执行（`user_version` 递增），不需要手工 SQL。
+- 升级只覆盖代码，`.env` 与 `data/` 永远不会被改动；数据库迁移在启动时自动执行（`user_version` 递增），不需要手工 SQL；
+- 备份默认写入 `/opt/backups/helpdesk/<时间戳>/`（`code.tar.gz`、`data.tar.gz`、`meta.json`），默认保留最近 5 份，可用 `--keep` 调整；
+- 健康检查地址默认取 `.env` 的 `PORT` 拼出 `http://127.0.0.1:<port>/healthz`，也可用 `--health-url` 指定；`--dry-run` 只打印动作。
+
+客户端升级：版本号 +1 后重新打包，把新安装程序发给客户机覆盖安装，NSIS 会保留用户配置（服务器地址、身份选择）。
 
 ## 7. 验收清单
 
@@ -272,3 +306,28 @@ sudo systemctl start helpdesk
 **没有公网域名，又要从外网访问？**
 可以临时用 `deploy/tunnel/` 里的 localhost.run 隧道方案，但域名会轮换、带宽只够
 信令，仅适合演示，不适合正式交付。
+
+## 10. 后期维护与升级
+
+维护模式在交付时和客户约定，常见三种：
+
+| 模式 | 谁维护 | 适合 |
+| --- | --- | --- |
+| 客户自维护 | 客户 IT 按本文档第 6 节升级 | 有 IT 团队、希望数据完全自主 |
+| 交付方托管维护 | 交付方远程升级，客户只验收 | 无 IT 团队的中小公司（建议签维护期） |
+| 混合 | 客户日常运维，重大版本由交付方协助 | 大多数公司 |
+
+版本与节奏：
+
+- 语义化版本 `主.次.修订`，`package.json` 的 `version` 即 `/healthz` 返回值；
+- 建议每季度一个维护版本，安全修复随时发；
+- 每次发布记录变更（当前从 `1.0.0` 起），交付方保留源码仓库打 tag 的习惯。
+
+升级纪律：
+
+- 先 `--check` 看版本 / 服务状态 / 数据库大小，再升级；
+- 选无排队时段（队列为空，客服端会短暂断线重连）；
+- 每次升级前确认备份存在，升级后跑第 7 节验收清单前 3 项；
+- 跨大版本（如 1.x → 2.x）先在一台测试实例验证，再动生产。
+
+需要交付方介入时，请提供：实例域名、`--check` 输出、`journalctl -u helpdesk -n 200` 日志、复现步骤。
