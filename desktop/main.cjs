@@ -168,7 +168,9 @@ function isHttpUrl(value) {
 }
 
 function buildStartUrl() {
-  return `${serverUrl}/${isAgent() ? 'agent/' : 'help/'}?desktop=1&role=${role}`;
+  const params = new URLSearchParams({ desktop: '1', role });
+  if (!isAgent()) params.set('fresh', '1');
+  return `${serverUrl}/${isAgent() ? 'agent/' : 'help/'}?${params.toString()}`;
 }
 
 const iconPath = path.join(__dirname, 'assets', 'app.ico');
@@ -177,7 +179,6 @@ const trayPath = path.join(__dirname, 'assets', 'tray.png');
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
-let trayHintShown = false;
 let offlineShown = false;
 let persistTimer = null;
 
@@ -332,12 +333,6 @@ function createWindow() {
     if (isQuitting || !config.closeToTray) return;
     event.preventDefault();
     mainWindow.hide();
-    if (!trayHintShown) {
-      trayHintShown = true;
-      notify(`${displayName()}仍在运行`, isAgent()
-        ? '关闭窗口不会断开客服工作台，可从托盘重新打开。'
-        : '关闭窗口不会中断排队，可从托盘重新打开。');
-    }
   });
   mainWindow.on('resize', schedulePersistWindow);
   mainWindow.on('move', schedulePersistWindow);

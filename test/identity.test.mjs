@@ -149,3 +149,58 @@ test("readLocalIdentity prefers the most recently written cache", () => {
   assert.equal(result.source, fresh);
   assert.equal(result.field, "public");
 });
+
+function makeCacheProfile(settings) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "crossdesk-cache-"));
+  const cacheDir = path.join(root, "cache");
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const buffer = Buffer.alloc(448, 0);
+  buffer.writeUInt32LE(0x33444358, 0);
+  buffer.writeUInt32LE(3, 4);
+  buffer.write("883435311@qWREkc", 8, "latin1");
+  buffer.write("210022241@T0wvfL", 79, "latin1");
+  fs.writeFileSync(path.join(cacheDir, "secure_cache_v3.enc"), buffer);
+  if (settings) fs.writeFileSync(path.join(cacheDir, "config.ini"), settings, "utf8");
+  return { root, cacheDir };
+}
+
+test("self-hosted mode selects the self-hosted identity and reports the server", () => {
+  const { root } = makeCacheProfile(
+    [
+      "[Settings]",
+      "enable_self_hosted = true",
+      "signal_server_host = 111.230.146.51",
+      "signal_server_port = 9099",
+    ].join("\n")
+  );
+  const result = readLocalIdentity({ directories: [root] });
+  assert.equal(result.ok, true);
+  assert.equal(result.deviceId, "210022241");
+  assert.equal(result.password, "T0wvfL");
+  assert.equal(result.field, "self-hosted");
+  assert.deepEqual(result.selfHosted, {
+    known: true,
+    enabled: true,
+    host: "111.230.146.51",
+    port: 9099,
+    source: path.join(root, "cache", "config.ini"),
+  });
+});
+
+test("official mode selects the public identity even when a stale self-hosted one exists", () => {
+  const { root } = makeCacheProfile("[Settings]\nenable_self_hosted = false\n");
+  const result = readLocalIdentity({ directories: [root] });
+  assert.equal(result.deviceId, "883435311");
+  assert.equal(result.password, "qWREkc");
+  assert.equal(result.field, "public");
+  assert.equal(result.selfHosted.enabled, false);
+  assert.equal(result.selfHosted.known, true);
+});
+
+test("without config.ini the public identity is used by default", () => {
+  const { root } = makeCacheProfile(null);
+  const result = readLocalIdentity({ directories: [root] });
+  assert.equal(result.deviceId, "883435311");
+  assert.equal(result.field, "public");
+  assert.equal(result.selfHosted.known, false);
+});

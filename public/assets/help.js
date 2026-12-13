@@ -357,7 +357,15 @@
       }
       els.deviceId.value = String(result.deviceId || "").replace(/\D/g, "").slice(0, 9);
       els.devicePassword.value = String(result.password || "").slice(0, 6);
-      if (result.field === "self-hosted") {
+      const selfHosted = result.selfHosted || {};
+      if (selfHosted.known && selfHosted.enabled) {
+        const server = selfHosted.host ? `（${selfHosted.host}${selfHosted.port ? `:${selfHosted.port}` : ""}）` : "";
+        UI.toast(
+          `CrossDesk 当前使用自建服务器${server}，客服端连接的是 CrossDesk 官方服务器。` +
+            "请在 CrossDesk「设置 → 自托管配置」中关闭后重新读取。",
+          "warning"
+        );
+      } else if (result.field === "self-hosted") {
         UI.toast("读取到的是自建服务器身份，若连接失败请在 CrossDesk 里切回官方服务器。", "warning");
       } else {
         UI.toast("已读取本机 CrossDesk 设备信息。", "success");
@@ -411,8 +419,14 @@
   async function init() {
     cache();
     bind();
+    const fresh = new URLSearchParams(window.location.search).get("fresh") === "1";
     // If this browser already has an anonymous queue cookie, resume it.
     await sync();
+    // 桌面端每次启动要求回到表单：只有仍在排队/已接入的请求才继续显示队列页。
+    if (fresh && state.request && !isActive()) {
+      showForm();
+      return;
+    }
     if (!state.request) showForm();
   }
 

@@ -149,6 +149,9 @@ const CACHE_MAGIC = 0x33444358;
 const CACHE_VERSION = 3;
 const CACHE_PUBLIC_OFFSET = 8;
 const CACHE_SELF_HOSTED_OFFSET = 79;
+// CacheV2 written without the magic header starts at byte 0; its self-hosted
+// slot sits 71 bytes in (79 - 8 in the V3 layout).
+const CACHE_V2_SELF_HOSTED_OFFSET = 71;
 const IDENTITY_SLOT_BYTES = 17;
 
 function readCString(buffer, offset, size) {
@@ -166,25 +169,62 @@ function parseIdentityString(value, field) {
   return null;
 }
 
-function extractIdentityFromBuffer(buffer) {
+function extractIdentitiesFromBuffer(buffer) {
   if (!buffer || !buffer.length) return null;
-  if (buffer.length >= CACHE_SELF_HOSTED_OFFSET + IDENTITY_SLOT_BYTES
-      && buffer.readUInt32LE(0) === CACHE_MAGIC && buffer.readUInt32LE(4) === CACHE_VERSION) {
-    const candidates = [
-      ['public', readCString(buffer, CACHE_PUBLIC_OFFSET, IDENTITY_SLOT_BYTES)],
-      ['self-hosted', readCString(buffer, CACHE_SELF_HOSTED_OFFSET, IDENTITY_SLOT_BYTES)],
-    ];
-    for (const [field, value] of candidates) {
-      const parsed = parseIdentityString(value, field);
-      if (parsed) return parsed;
-    }
+  const found = { public: null, selfHosted: null };
+  const isV3 = buffer.length >= CACHE_SELF_HOSTED_OFFSET + IDENTITY_SLOT_BYTES
+    && buffer.readUInt32LE(0) === CACHE_MAGIC && buffer.readUInt32LE(4) === CACHE_VERSION;
+  if (isV3) {
+    found.public = parseIdentityString(readCString(buffer, CACHE_PUBLIC_OFFSET, IDENTITY_SLOT_BYTES), 'public');
+    found.selfHosted = parseIdentityString(readCString(buffer, CACHE_SELF_HOSTED_OFFSET, IDENTITY_SLOT_BYTES), 'self-hosted');
+  } else if (buffer.length >= CACHE_V2_SELF_HOSTED_OFFSET + IDENTITY_SLOT_BYTES) {
+    // Older caches have no magic header but keep the same CacheV2 payload.
+    found.public = parseIdentityString(readCString(buffer, 0, IDENTITY_SLOT_BYTES), 'public');
+    found.selfHosted = parseIdentityString(readCString(buffer, CACHE_V2_SELF_HOSTED_OFFSET, IDENTITY_SLOT_BYTES), 'self-hosted');
   }
-  // Older caches (V1/V2) have no magic header; fall back to the raw pattern.
+  if (found.public || found.selfHosted) return found;
+  // Unknown layout: take the first well-formed "id@password" string.
   const match = buffer.toString('latin1').match(/(\d{9})@([0-9A-Za-z]{6})/);
   if (match && validPair(match[1], match[2])) {
-    return { deviceId: match[1], password: match[2], field: 'raw' };
+    found.public = { deviceId: match[1], password: match[2], field: 'raw' };
+    return found;
   }
   return null;
+}
+
+function extractIdentityFromBuffer(buffer) {
+  const found = extractIdentitiesFromBuffer(buffer);
+  if (!found) return null;
+  return found.public || found.selfHosted;
+}
+
+// CrossDesk stores its connection settings in cache/config.ini. The
+// enable_self_hosted flag decides which of the two cached identities is the
+// one the client is actually using right now.
+function readSettings(directories) {
+  for (const dir of directories) {
+    for (const file of [path.join(dir, 'config.ini'), path.join(dir, 'cache', 'config.ini')]) {
+      let text;
+      try {
+        text = fs.readFileSync(file, 'utf8');
+      } catch {
+        continue;
+      }
+      const values = {};
+      for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+        const match = line.match(/^\s*([A-Za-z0-9_.-]+)\s*=\s*(.*)$/);
+        if (match) values[match[1].toLowerCase()] = match[2].trim();
+      }
+      return {
+        known: true,
+        enableSelfHosted: /^(1|true|yes|on)$/i.test(values.enable_self_hosted || ''),
+        host: values.signal_server_host || '',
+        port: Number.parseInt(values.signal_server_port || '0', 10) || 0,
+        source: file,
+      };
+    }
+  }
+  return { known: false, enableSelfHosted: false, host: '', port: 0, source: '' };
 }
 
 function listCandidateFiles(directories, maxDepth = 3) {
@@ -219,6 +259,7 @@ function listCandidateFiles(directories, maxDepth = 3) {
 }
 
 function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_FILES } = {}) {
+  const settings = readSettings(directories);
   const all = listCandidateFiles(directories).slice(0, maxFiles);
   const errors = [];
   const candidates = [];
@@ -239,8 +280,10 @@ function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_
     let text;
     try {
       const buffer = fs.readFileSync(file);
-      const fromBinary = extractIdentityFromBuffer(buffer);
-      if (fromBinary) return { ok: true, ...fromBinary, source: file };
+      const fromBinary = extractIdentitiesFromBuffer(buffer);
+      if (fromBinary) {
+        return describeIdentity(fromBinary, settings, file);
+      }
       text = buffer.toString('utf8');
     } catch (error) {
       errors.push(`${path.basename(file)}: ${error.code || error.message}`);
@@ -248,7 +291,8 @@ function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_
     }
     const found = extractIdentity(text);
     if (found) {
-      return { ok: true, ...found, source: file };
+      const identities = { public: { ...found, field: 'public' }, selfHosted: null };
+      return describeIdentity(identities, settings, file);
     }
   }
   return {
@@ -263,12 +307,47 @@ function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_
   };
 }
 
+function identitySummary(identity) {
+  if (!identity) return null;
+  return { deviceId: identity.deviceId, password: identity.password, field: identity.field };
+}
+
+function describeIdentity(identities, settings, source) {
+  const selfHostedInfo = {
+    known: settings.known,
+    enabled: settings.enableSelfHosted,
+    host: settings.host,
+    port: settings.port,
+    source: settings.source,
+  };
+  // Follow CrossDesk's own switch: self-hosted mode uses the self-hosted slot,
+  // official mode uses the public slot. Fall back to whichever exists.
+  let active = settings.known && settings.enableSelfHosted
+    ? (identities.selfHosted || identities.public)
+    : (identities.public || identities.selfHosted);
+  if (!active) return null;
+  return {
+    ok: true,
+    deviceId: active.deviceId,
+    password: active.password,
+    field: active.field,
+    source,
+    selfHosted: selfHostedInfo,
+    identities: {
+      public: identitySummary(identities.public),
+      selfHosted: identitySummary(identities.selfHosted),
+    },
+  };
+}
+
 module.exports = {
   DEVICE_ID_RE,
   PASSWORD_RE,
   profileDirectories,
   extractIdentity,
   extractIdentityFromBuffer,
+  extractIdentitiesFromBuffer,
+  readSettings,
   listCandidateFiles,
   readLocalIdentity,
 };
