@@ -100,6 +100,8 @@ scripts/                 建客服、配置生成、安装向导、浏览器/CDP
 deploy/templates/        systemd / nginx 模板（由 install.mjs 渲染）
 deploy/tunnel/           仅演示用的 localhost.run 隧道方案
 docs/DELIVERY.md         交付部署手册
+docs/MULTI-TENANT.md     多公司交付（品牌包、零配置客户机）
+docs/remote-connection.md 远程连接架构与私有化信令（可选方案）
 compose.yaml             协助台 + Caddy
 HANDOFF.md               本文件
 ```
@@ -218,11 +220,23 @@ pnpm build
 desktop/dist-final/CrossDesk-win32-x64/CrossDesk.exe
 ```
 
+给具体公司交付时改用品牌包（客户零配置，地址与身份锁定在包内）：
+
+```powershell
+cd desktop
+pnpm build -- --brand brands/a-company.json        # 客户包
+pnpm build -- --brand brands/a-company-agent.json  # 客服包
+```
+
+完整流程见 [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md)。
+
 身份与地址的优先级：`HELPDESK_ROLE` / `HELPDESK_SERVER_URL` 环境变量 > 用户目录 `config.json`（设置窗口、菜单/托盘「身份与服务器设置…」写入）> 安装包内 `config.json` 与 `resources/role.txt`（构建时由 `DESKTOP_ROLE` / `DESKTOP_SERVER_URL` 预置）。切换身份会重启程序；不预置时首次启动让用户自己选。
 
 已知注意事项：
 
 - 读取 CrossDesk 设备信息优先解析本机配置缓存（`%APPDATA%\CrossDesk`、`%LOCALAPPDATA%\CrossDesk\cache`），失败才回退到提权运行的 `identity-helper.ps1` 窗口点击方案；两种方式都依赖 CrossDesk 版本行为，升级后要回归；
+- **给公司交付时用品牌包**：`pnpm build -- --brand brands/a-company.json` 会把公司名、服务器地址、身份写进 `config.json` 并标记 `locked: true`，运行时隐藏设置入口、忽略环境变量覆盖；客户包（role=customer）与客服包（role=agent）分开发，客户机零配置；
+- 品牌包默认把官方 CrossDesk 安装包放进 `resources/crossdesk/`，客户机首次启动提示一键静默安装（`/S`），跳过会记住不再打扰，可从「文件 → 安装 CrossDesk 组件…」重试；`bundleCrossDesk: false` 可关闭；
 - 读取失败时可手动填写 ID/密码；
 - 从终端直接启动 Electron 时要确保没有继承 `ELECTRON_RUN_AS_NODE=1`，否则会出现 exit 9；
 - 未做代码签名，Windows SmartScreen 会提示未知发布者；

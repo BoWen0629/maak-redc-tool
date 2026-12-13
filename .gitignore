@@ -21,6 +21,7 @@ test/*
 !test/api.test.mjs
 !test/install.test.mjs
 !test/identity.test.mjs
+!test/brand.test.mjs
 
 # Local research, screenshots and temporary deployment artifacts
 artifacts/

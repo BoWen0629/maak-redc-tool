@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, screen, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, screen, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -16,9 +16,16 @@ const DEFAULT_CONFIG = {
   // shown on first launch (or the values are baked in at packaging time).
   serverUrl: '',
   role: '',
+  // Delivery builds (see docs/MULTI-TENANT.md) bake the company name and lock
+  // the server address / role so the people receiving the installer do not
+  // configure anything.
+  company: '',
+  appName: '',
+  locked: false,
   closeToTray: true,
   notifications: true,
   autoLaunch: false,
+  crossDeskPromptSkipped: false,
 };
 
 let config = { ...DEFAULT_CONFIG };
@@ -54,6 +61,15 @@ function isAgent() {
 
 function productName() {
   return isAgent() ? 'CrossDesk 客服端' : 'CrossDesk 求助端';
+}
+
+function displayName() {
+  return String(config.appName || '').trim() || APP_NAME;
+}
+
+function windowTitle() {
+  if (config.appName) return `${config.appName}（${isAgent() ? '客服端' : '求助端'}）`;
+  return productName();
 }
 
 app.setName(APP_NAME);
@@ -102,9 +118,17 @@ function loadPackagedConfig() {
 function applyConfiguration() {
   const packaged = loadPackagedConfig();
   const user = readUserConfig();
+  const locked = packaged.locked === true;
   config = { ...DEFAULT_CONFIG, ...packaged, ...user };
-  setRole(EXPLICIT_ROLE || user.role || packaged.role || PACKAGED_ROLE);
-  const candidate = String(process.env.HELPDESK_SERVER_URL || user.serverUrl || packaged.serverUrl || '').trim();
+  if (locked) {
+    // A locked delivery build always uses the packaged address and role; user
+    // config and environment variables must not redirect it to another server.
+    config = { ...config, company: packaged.company || '', appName: packaged.appName || '', locked: true, serverUrl: packaged.serverUrl || '', role: packaged.role || '' };
+  }
+  setRole(locked ? packaged.role : (EXPLICIT_ROLE || user.role || packaged.role || PACKAGED_ROLE));
+  const candidate = String(locked
+    ? packaged.serverUrl || ''
+    : (process.env.HELPDESK_SERVER_URL || user.serverUrl || packaged.serverUrl || '')).trim();
   if (!candidate) {
     serverUrl = '';
     return true;
@@ -287,7 +311,7 @@ function createWindow() {
     minHeight: 640,
     show: false,
     backgroundColor: '#f4f7fb',
-    title: productName(),
+    title: windowTitle(),
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
@@ -310,7 +334,7 @@ function createWindow() {
     mainWindow.hide();
     if (!trayHintShown) {
       trayHintShown = true;
-      notify(`${productName()}仍在运行`, isAgent()
+      notify(`${displayName()}仍在运行`, isAgent()
         ? '关闭窗口不会断开客服工作台，可从托盘重新打开。'
         : '关闭窗口不会中断排队，可从托盘重新打开。');
     }
@@ -322,7 +346,7 @@ function createWindow() {
   });
   mainWindow.webContents.on('page-title-updated', (event) => {
     event.preventDefault();
-    mainWindow.setTitle(productName());
+    mainWindow.setTitle(windowTitle());
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isHttpUrl(url)) shell.openExternal(url).catch(() => {});
@@ -400,6 +424,9 @@ function relaunchWithConfiguration(message) {
 // Saves the setup form. When the role changes we relaunch: the window, menus
 // and the page entry depend on it.
 function applySetup(value) {
+  if (config.locked) {
+    return { ok: false, error: '这个安装包已锁定服务器配置，不能修改' };
+  }
   const payload = value && typeof value === 'object' ? value : {};
   const requestedRole = normalizeRole(payload.role);
   if (!requestedRole) return { ok: false, error: '请选择身份：客服端或求助端' };
@@ -458,14 +485,17 @@ function createTray() {
   if (!fs.existsSync(trayPath)) return;
   const image = nativeImage.createFromPath(trayPath);
   tray = new Tray(image.resize({ width: 16, height: 16 }));
-  tray.setToolTip(APP_NAME);
-  tray.setContextMenu(Menu.buildFromTemplate([
+  tray.setToolTip(displayName());
+  const template = [
     { label: '打开主窗口', click: showWindow },
-    { label: '身份与服务器设置…', click: () => openSetupWindow() },
     { type: 'separator' },
     { label: '刷新页面', click: loadApp },
     { label: '退出', click: () => { isQuitting = true; app.quit(); } },
-  ]));
+  ];
+  if (!config.locked) {
+    template.splice(1, 0, { label: '身份与服务器设置…', click: () => openSetupWindow() });
+  }
+  tray.setContextMenu(Menu.buildFromTemplate(template));
   tray.on('double-click', showWindow);
   tray.on('click', showWindow);
 }
@@ -497,7 +527,8 @@ function installApplicationMenu() {
         { label: '显示主窗口', accelerator: 'CmdOrCtrl+Shift+H', click: showWindow },
         { label: '刷新', accelerator: 'CmdOrCtrl+R', click: loadApp },
         { type: 'separator' },
-        { label: '身份与服务器设置…', click: () => openSetupWindow() },
+        ...(config.locked ? [] : [{ label: '身份与服务器设置…', click: () => openSetupWindow() }]),
+        ...(crossDeskInstallerFile() ? [{ label: '安装 CrossDesk 组件…', click: () => promptInstallCrossDesk() }] : []),
         {
           label: `当前身份：${isAgent() ? '客服端' : '求助端'}`,
           enabled: false,
@@ -578,11 +609,79 @@ function runIdentityHelper() {
   });
 }
 
+// The official CrossDesk client is shipped inside the package (resources/crossdesk).
+// On first launch we install it silently so the customer machine can be remote
+// controlled without visiting any website.
+function crossDeskInstallerFile() {
+  if (!app.isPackaged) return '';
+  const file = path.join(process.resourcesPath, 'crossdesk', 'CrossDesk-Setup.exe');
+  return fs.existsSync(file) ? file : '';
+}
+
+function isCrossDeskInstalled() {
+  if (process.platform !== 'win32') return true;
+  const executables = [
+    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'CrossDesk', 'CrossDesk.exe'),
+    process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'CrossDesk', 'CrossDesk.exe'),
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'CrossDesk', 'CrossDesk.exe'),
+  ].filter(Boolean);
+  if (executables.some((file) => fs.existsSync(file))) return true;
+  // Running the client at least once also leaves its profile/cache directories.
+  return Boolean(process.env.APPDATA && fs.existsSync(path.join(process.env.APPDATA, 'CrossDesk')))
+    || Boolean(process.env.LOCALAPPDATA && fs.existsSync(path.join(process.env.LOCALAPPDATA, 'CrossDesk', 'cache')));
+}
+
+function installCrossDeskComponent(installer) {
+  const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+  const command = [
+    '$ErrorActionPreference = "Stop"',
+    `$p = Start-Process -FilePath ${quote(installer)} -ArgumentList '/S' -Verb RunAs -Wait -PassThru`,
+    'exit $p.ExitCode',
+  ].join('; ');
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], { windowsHide: true, timeout: 300000 }, (error) => {
+      resolve({ ok: !error });
+    });
+  });
+}
+
+async function promptInstallCrossDesk() {
+  const installer = crossDeskInstallerFile();
+  if (!installer) return { ok: false, error: '安装包未内置 CrossDesk 组件' };
+  if (isCrossDeskInstalled()) return { ok: true, alreadyInstalled: true };
+  const answer = await dialog.showMessageBox({
+    type: 'question',
+    title: '安装 CrossDesk 组件',
+    message: `${displayName()} 需要 CrossDesk 组件才能建立远程连接`,
+    detail: 'CrossDesk 组件随本安装包提供，点击“立即安装”会以管理员权限静默安装（约 20 秒）。已经装过可以点“跳过”。',
+    buttons: ['立即安装', '跳过'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (answer.response !== 0) {
+    config = { ...config, crossDeskPromptSkipped: true };
+    try { writeUserConfig({ crossDeskPromptSkipped: true }); } catch {}
+    return { ok: false, skipped: true };
+  }
+  const result = await installCrossDeskComponent(installer);
+  if (result.ok && isCrossDeskInstalled()) return { ok: true };
+  await dialog.showMessageBox({
+    type: 'warning',
+    title: '安装未完成',
+    message: 'CrossDesk 组件安装未完成',
+    detail: '安装程序可能被取消或需要手动确认。可以从「文件 → 安装 CrossDesk 组件…」重新尝试。',
+  });
+  return { ok: false, error: 'installation failed' };
+}
+
 function registerIpc() {
   ipcMain.handle('desktop:notify', (_event, title, body) => notify(title, body));
   ipcMain.handle('desktop:get-info', () => ({
     role,
     productName: productName(),
+    appName: displayName(),
+    company: config.company || '',
+    locked: Boolean(config.locked),
     serverUrl,
     configured: Boolean(serverUrl && role),
     version: app.getVersion(),
@@ -640,8 +739,13 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => {
     // Keep the tray process alive so customer heartbeats and agent SSE continue.
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     const needsSetup = applyConfiguration();
+    if (config.locked && needsSetup) {
+      dialog.showErrorBox('安装包配置不完整', '这个安装包缺少服务器地址或身份配置，请联系提供安装包的公司重新获取。');
+      app.quit();
+      return;
+    }
     if (typeof config.autoLaunch === 'boolean' && app.isPackaged) {
       try {
         const login = app.getLoginItemSettings();
@@ -654,6 +758,9 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc();
     menuSafeInstall();
     createTray();
+    if (!needsSetup && app.isPackaged && !config.crossDeskPromptSkipped) {
+      await promptInstallCrossDesk();
+    }
     if (needsSetup) {
       openSetupWindow({ firstRun: true });
     } else {

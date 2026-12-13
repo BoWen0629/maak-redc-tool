@@ -5,7 +5,8 @@
 > 本项目负责排队、客服账号、权限、审计和连接编排；真正的远程画面、键鼠控制和文件传输由 [CrossDesk](https://github.com/kunkundi/crossdesk) 提供。
 
 完整的开发环境、构建步骤、已知限制和恢复清单见 [HANDOFF.md](HANDOFF.md)；
-把系统交付给别的客户、部署到对方服务器，见 [docs/DELIVERY.md](docs/DELIVERY.md)。
+把系统交付给别的客户、部署到对方服务器，见 [docs/DELIVERY.md](docs/DELIVERY.md)；
+一套代码交付给多家公司（每家公司自己的服务器和安装包），见 [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md)。
 
 ## 功能
 
@@ -94,6 +95,8 @@ desktop/dist-final/CrossDesk-win32-x64/CrossDesk.exe
 ```
 
 关闭窗口默认隐藏到托盘，后台心跳和 SSE 不会中断；真正退出使用托盘菜单或 `Ctrl+Q`。服务器地址可在设置窗口、菜单或 exe 同级的 `config.json` 中修改。
+
+给公司批量交付时用品牌包（地址与身份锁死在安装包里、客户零配置、内置官方 CrossDesk 安装程序），命令和验收步骤见 [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md)。
 
 ## 接入真实 CrossDesk
 

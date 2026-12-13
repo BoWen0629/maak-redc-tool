@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadBrand, toPackagedConfig } from './brand.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const packagerModule = await import('@electron/packager');
@@ -9,12 +10,20 @@ const packager = packagerModule.packager || packagerModule.default;
 const icon = path.join(__dirname, 'assets', 'app.ico');
 const outRoot = process.env.DESKTOP_OUT || path.join(__dirname, 'dist-final');
 const pkg = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
+const args = process.argv.slice(2);
+const brandIndex = args.indexOf('--brand');
+const brandFile = (brandIndex !== -1 ? args[brandIndex + 1] : '') || process.env.DESKTOP_BRAND || '';
+const brand = brandFile ? loadBrand(brandFile, { requireServer: true }) : null;
+if (brand) {
+  console.log(`[desktop] company build: ${brand.company} / ${brand.role} / ${brand.serverUrl}`);
+}
 
 // One executable serves both roles. The server address and the initial role
 // can be baked into the shipped config.json; both can also be changed from the
 // in-app setup window without repackaging.
 //   DESKTOP_SERVER_URL=https://desk.customer.com pnpm build
 //   DESKTOP_ROLE=customer|agent pnpm build     (optional: pre-select a role)
+//   pnpm build -- --brand brands/acme.json     (locked delivery build, see docs/MULTI-TENANT.md)
 const deliveryServerUrl = (process.env.DESKTOP_SERVER_URL || '').trim();
 const deliveryRole = (process.env.DESKTOP_ROLE || '').trim().toLowerCase();
 if (deliveryRole && !['customer', 'agent'].includes(deliveryRole)) {
@@ -28,12 +37,14 @@ if (deliveryServerUrl) {
   console.log(`[desktop] baking serverUrl (origin only): ${parsed.origin}`);
 }
 if (deliveryRole) console.log(`[desktop] default role: ${deliveryRole}`);
-const deliveryConfig = {
-  serverUrl: deliveryServerUrl ? new URL(deliveryServerUrl).origin : '',
-  role: deliveryRole,
-  closeToTray: true,
-  notifications: true,
-};
+const deliveryConfig = brand
+  ? toPackagedConfig(brand)
+  : {
+    serverUrl: deliveryServerUrl ? new URL(deliveryServerUrl).origin : '',
+    role: deliveryRole,
+    closeToTray: true,
+    notifications: true,
+  };
 
 // 离线打包时可以指定已下载的 Electron ZIP 目录；未指定时由 @electron/packager 自行下载。
 // 兼容旧机器上的 D:\electron-zips：该目录存在时自动沿用，不存在则忽略。
@@ -44,11 +55,11 @@ if (!electronZipDir) {
   console.log('[desktop] no local Electron ZIP dir; @electron/packager will download it');
 }
 
-console.log('[desktop] packaging CrossDesk (customer + agent in one app)...');
+console.log(`[desktop] packaging ${brand ? `${brand.company} (${brand.role})` : 'CrossDesk (customer + agent in one app)'}...`);
 const appPaths = await packager({
   dir: __dirname,
-  name: 'CrossDesk',
-  executableName: 'CrossDesk',
+  name: brand ? `${brand.slug}-${brand.role}` : 'CrossDesk',
+  executableName: brand ? brand.executableName : 'CrossDesk',
   platform: 'win32',
   arch: 'x64',
   out: outRoot,
@@ -59,6 +70,15 @@ const appPaths = await packager({
   icon,
   appVersion: pkg.version,
   appCopyright: 'CrossDesk helpdesk',
+  ...(brand ? {
+    win32metadata: {
+      CompanyName: brand.company,
+      ProductName: brand.appName,
+      FileDescription: brand.appName,
+      InternalName: brand.executableName,
+      OriginalFilename: `${brand.executableName}.exe`,
+    },
+  } : {}),
   ignore: [
     /^\/dist/,
     /^\/dist-final/,
@@ -69,10 +89,25 @@ const appPaths = await packager({
   ],
 });
 const appPath = appPaths[0];
-if (deliveryRole) {
+if (deliveryRole && !brand) {
   await fs.writeFile(path.join(appPath, 'resources', 'role.txt'), `${deliveryRole}\n`, 'utf8');
 }
 await fs.copyFile(path.join(__dirname, 'identity-helper.ps1'), path.join(appPath, 'resources', 'identity-helper.ps1'));
 await fs.writeFile(path.join(appPath, 'config.json'), `${JSON.stringify(deliveryConfig, null, 2)}\n`, 'utf8');
+// Ship the official CrossDesk installer so customer machines can install the
+// native client from our own package (silently, on first launch).
+if (brand?.bundleCrossDesk) {
+  const installerSource = process.env.CROSSDESK_INSTALLER
+    || path.join(__dirname, '..', 'tools', 'crossdesk-win-x64-v1.7.10.exe');
+  const installerTarget = path.join(appPath, 'resources', 'crossdesk', 'CrossDesk-Setup.exe');
+  const available = await fs.stat(installerSource).then((s) => s.isFile(), () => false);
+  if (available) {
+    await fs.mkdir(path.dirname(installerTarget), { recursive: true });
+    await fs.copyFile(installerSource, installerTarget);
+    console.log(`[desktop] bundled CrossDesk installer: ${path.relative(appPath, installerTarget)}`);
+  } else {
+    console.warn(`[desktop] CrossDesk installer not found at ${installerSource}; package will not bundle it`);
+  }
+}
 console.log(`[desktop] built: ${appPath}`);
 console.log('[desktop] all packages built');

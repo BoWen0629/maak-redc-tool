@@ -54,6 +54,28 @@ pnpm build
 
 不设置这两个变量就打包，则会得到「首次启动让用户选择身份并填写地址」的通用版本。
 
+### 交付给不同公司（品牌包）
+
+同一套代码可以给 A 公司、B 公司分别出包：每家公司用自己的服务器，客户机打开即用、不需要配置。品牌文件放在 `desktop/brands/`，例如：
+
+```json
+{
+  "company": "A 公司",
+  "appName": "A 公司远程协助",
+  "serverUrl": "https://help.a-company.com",
+  "role": "customer"
+}
+```
+
+```powershell
+pnpm build -- --brand brands/a-company.json          # 客户包：锁定求助端、地址不可改
+pnpm build -- --brand brands/a-company-agent.json    # 客服包：同一服务器，role 改 agent
+```
+
+品牌包会把地址/身份写进 `config.json` 并标记 `locked: true`：运行时隐藏「身份与服务器设置」，忽略 `HELPDESK_SERVER_URL`/`HELPDESK_ROLE` 与用户改动，缺少地址的包会直接报错退出。默认还会把官方 CrossDesk 安装包放进 `resources/crossdesk/`，客户机首次启动时提示一键静默安装（`bundleCrossDesk: false` 可关闭）。
+
+完整流程（服务器部署、验收、升级、GPL 提示）见 [docs/MULTI-TENANT.md](../docs/MULTI-TENANT.md)。
+
 ## 打包
 
 ```powershell
@@ -67,6 +89,8 @@ pnpm build
 desktop/dist-final/CrossDesk-win32-x64/
  └── CrossDesk.exe
 ```
+
+品牌包的输出目录是 `desktop/dist-final/<公司>-<身份>-win32-x64/`，exe 文件名与产品名取品牌配置里的 `appName`。
 
 首次运行 Windows SmartScreen 可能提示未知发布者，正式发布前需要代码签名。
 
@@ -92,7 +116,7 @@ desktop/dist-final/CrossDesk-win32-x64/
 
 ## 前置条件
 
-客户电脑需要安装并运行官方 CrossDesk 客户端，开启允许被控，取得 9 位设备 ID 和连接密码。本程序只负责求助/客服工作台与排队计时，不替代 CrossDesk 被控端，也不需要给 CrossDesk 另外配置服务器（私有化部署是可选的替用方案，见根目录 `docs/remote-connection.md`）。
+客户电脑需要安装并运行官方 CrossDesk 客户端，开启允许被控，取得 9 位设备 ID 和连接密码。品牌包默认内置官方安装程序，首次启动会自动安装；通用包或设置 `bundleCrossDesk: false` 时需要手动安装。本程序只负责求助/客服工作台与排队计时，不替代 CrossDesk 被控端，也不需要给 CrossDesk 另外配置服务器（私有化部署是可选的替用方案，见根目录 `docs/remote-connection.md`）。
 
 ## 排错
 
