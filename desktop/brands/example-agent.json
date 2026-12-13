@@ -1,6 +1,8 @@
 {
   "company": "示例科技",
-  "appName": "示例远程协助",
-  "serverUrl": "https://help.example.com",
-  "role": "agent"
+  "appName": "示例远程协助（客服）",
+  "serverUrl": "",
+  "lockServer": false,
+  "role": "agent",
+  "notes": "模板：客服包同样可以留空 serverUrl，首次启动填写公司服务器地址。"
 }

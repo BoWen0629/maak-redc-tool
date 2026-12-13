@@ -8,11 +8,16 @@
 //     "company": "示例科技",
 //     "appName": "示例远程协助",
 //     "serverUrl": "https://help.example.com",
-//     "role": "customer"
+//     "role": "customer",
+//     "installerName": "示例远程协助",
+//     "icon": "example-logo.ico"
 //   }
 //
 // Build a customer package (no configuration possible) and a separate agent
 // package (role "agent") from the same source tree.
+//
+// `icon` is resolved relative to the brand file (or absolute). Windows packages
+// need an .ico file; the in-app brand editor converts PNG uploads for you.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -46,23 +51,36 @@ export function validateBrand(input = {}, { requireServer = false } = {}) {
 
   const serverUrl = input.serverUrl ? normalizeServerUrl(input.serverUrl) : '';
   if (requireServer && !serverUrl) {
-    throw new Error('brand.serverUrl 必填（交付包必须预置服务器地址，客户机不再配置）');
+    throw new Error(
+      'brand.serverUrl 必填：交付包必须预置服务器地址（也可以用 --server-url 在打包时填入）。'
+        + '如果确实要让安装后首次启动再填写，请显式设置 "lockServer": false。'
+    );
   }
 
   const appName = String(input.appName || `${company} 远程协助`).trim().slice(0, 40);
   const executableName = String(input.executableName || 'CrossDesk').trim() || 'CrossDesk';
+  const installerName = String(input.installerName || appName).trim().slice(0, 60);
+  const icon = String(input.icon || '').trim();
   const allowRoleSwitch = input.allowRoleSwitch === true;
+  // Role and server address are locked independently: a template package may
+  // fix the role but still ask for the company server on first launch.
+  const lockRole = input.lockRole === false ? false : !allowRoleSwitch;
+  const lockServer = input.lockServer === false || !serverUrl ? false : !allowRoleSwitch;
 
   return {
     company,
     appName,
     serverUrl,
     role,
-    // A delivery package is locked unless the brand explicitly allows switching.
-    locked: !allowRoleSwitch,
+    // Legacy flag: fully locked (role + server). Kept for older packages.
+    locked: lockRole && lockServer,
+    lockRole,
+    lockServer,
     allowRoleSwitch,
     bundleCrossDesk: input.bundleCrossDesk !== false,
     executableName,
+    installerName,
+    icon,
     slug: slugify(company) || 'company',
     // Packaging metadata only, never written into the shipped config.
     installerVersion: String(input.installerVersion || '').trim(),
@@ -78,7 +96,11 @@ export function loadBrand(filePath, options = {}) {
   } catch (error) {
     throw new Error(`无法读取品牌配置 ${absolute}: ${error.message}`);
   }
-  return { ...validateBrand(parsed, options), file: absolute };
+  const brand = { ...validateBrand(parsed, options), file: absolute };
+  if (brand.icon) {
+    brand.icon = path.resolve(path.dirname(absolute), brand.icon);
+  }
+  return brand;
 }
 
 export function toPackagedConfig(brand) {
@@ -88,6 +110,8 @@ export function toPackagedConfig(brand) {
     serverUrl: brand.serverUrl,
     role: brand.role,
     locked: Boolean(brand.locked),
+    lockRole: Boolean(brand.lockRole),
+    lockServer: Boolean(brand.lockServer),
     closeToTray: true,
   };
 }

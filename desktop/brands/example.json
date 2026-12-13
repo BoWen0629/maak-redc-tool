@@ -1,6 +1,8 @@
 {
   "company": "示例科技",
   "appName": "示例远程协助",
-  "serverUrl": "https://help.example.com",
-  "role": "customer"
+  "serverUrl": "",
+  "lockServer": false,
+  "role": "customer",
+  "notes": "模板：serverUrl 留空时，安装后首次启动会要求填写公司服务器地址；正式交付请填好地址（或打包时用 --server-url）再出包。"
 }

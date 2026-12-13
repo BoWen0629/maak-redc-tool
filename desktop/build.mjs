@@ -7,15 +7,46 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const packagerModule = await import('@electron/packager');
 const packager = packagerModule.packager || packagerModule.default;
 
-const icon = path.join(__dirname, 'assets', 'app.ico');
+let icon = path.join(__dirname, 'assets', 'app.ico');
 const outRoot = process.env.DESKTOP_OUT || path.join(__dirname, 'dist-final');
 const pkg = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
 const args = process.argv.slice(2);
 const brandIndex = args.indexOf('--brand');
 const brandFile = (brandIndex !== -1 ? args[brandIndex + 1] : '') || process.env.DESKTOP_BRAND || '';
-const brand = brandFile ? loadBrand(brandFile, { requireServer: true }) : null;
+// --server-url lets the delivery team fill in the company address at build time
+// without editing the brand JSON (brands/example.json ships with an empty one).
+const serverIndex = args.indexOf('--server-url');
+const brandServerUrl = String((serverIndex !== -1 ? args[serverIndex + 1] : '') || '').trim();
+const brand = brandFile ? loadBrand(brandFile, { requireServer: false }) : null;
+if (brand && brandServerUrl) {
+  const parsed = new URL(brandServerUrl);
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new Error(`--server-url must use http or https, got: ${brandServerUrl}`);
+  }
+  brand.serverUrl = parsed.origin;
+  brand.lockServer = true;
+  brand.locked = brand.lockRole && brand.lockServer;
+}
 if (brand) {
-  console.log(`[desktop] company build: ${brand.company} / ${brand.role} / ${brand.serverUrl}`);
+  console.log(`[desktop] company build: ${brand.company} / ${brand.role} / ${brand.serverUrl || '(未设置，首次启动填写)'}`);
+  if (brand.icon) {
+    const available = await fs.stat(brand.icon).then((s) => s.isFile(), () => false);
+    if (available) {
+      if (path.extname(brand.icon).toLowerCase() !== '.ico') {
+        throw new Error(`品牌图标必须是 .ico 文件（管理员界面会自动把 PNG 转成 ICO）：${brand.icon}`);
+      }
+      icon = brand.icon;
+      console.log(`[desktop] brand icon: ${brand.icon}`);
+    } else {
+      console.warn(`[desktop] brand.icon not found: ${brand.icon}; falling back to the default icon`);
+    }
+  }
+  if (!brand.serverUrl) {
+    console.warn(
+      '[desktop] 品牌包没有服务器地址：安装后首次启动会要求填写。'
+        + '正式交付请用 --server-url https://客户服务器 重新打包，或先在品牌 JSON 里填 serverUrl。'
+    );
+  }
 }
 
 // One executable serves both roles. The server address and the initial role

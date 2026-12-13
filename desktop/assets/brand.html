@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>品牌配置</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 22px 26px 24px;
+      font: 14px/1.6 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      color: #1f2937;
+      background: #f4f7fb;
+    }
+    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+    p.sub { margin: 0 0 18px; color: #6b7280; font-size: 12.5px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field.full { grid-column: 1 / -1; }
+    label.caption { font-size: 13px; font-weight: 600; }
+    input[type="text"], select {
+      width: 100%;
+      padding: 9px 11px;
+      font: inherit;
+      color: #111827;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      outline: none;
+    }
+    input[type="text"]:focus, select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .14); }
+    .hint { color: #6b7280; font-size: 12px; }
+    .checks { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 4px; }
+    .checks label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+    .logo-row { display: flex; gap: 14px; align-items: center; }
+    .logo-preview {
+      width: 72px; height: 72px; border-radius: 14px;
+      background: #e5edff; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; border: 1px solid #d1d5db;
+    }
+    .logo-preview img { width: 100%; height: 100%; object-fit: cover; }
+    .logo-preview span { color: #93a4c7; font-size: 12px; }
+    .logo-actions { display: flex; flex-direction: column; gap: 6px; }
+    .error { min-height: 20px; margin-top: 12px; color: #dc2626; font-size: 12.5px; }
+    .ok { min-height: 18px; margin-top: 2px; color: #047857; font-size: 12.5px; word-break: break-all; }
+    .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    button {
+      padding: 8px 16px; font: inherit; border-radius: 8px;
+      border: 1px solid transparent; cursor: pointer;
+    }
+    button.primary { color: #fff; background: #2563eb; }
+    button.primary:hover { background: #1d4ed8; }
+    button.primary:disabled { background: #93c5fd; cursor: default; }
+    button.ghost { color: #374151; background: #fff; border-color: #d1d5db; }
+    button.ghost:hover { background: #f3f4f6; }
+    .meta { margin-top: 14px; color: #9ca3af; font-size: 11.5px; word-break: break-all; }
+    .callout {
+      margin-top: 14px; padding: 10px 12px; border-radius: 8px;
+      background: #eef2ff; color: #3730a3; font-size: 12.5px;
+    }
+  </style>
+</head>
+<body>
+  <h1>品牌配置</h1>
+  <p class="sub">改公司名称、Logo 与安装包名，导出品牌 JSON 后用打包命令生成公司专属安装包。客户拿到安装包不需要再填服务器。</p>
+
+  <div class="grid">
+    <div class="field">
+      <label class="caption" for="company">公司名称 <span style="color:#dc2626">*</span></label>
+      <input id="company" type="text" placeholder="例如：示例科技" spellcheck="false" />
+      <div class="hint">会写进程序标题、安装包发布者与开始菜单。</div>
+    </div>
+    <div class="field">
+      <label class="caption" for="appName">产品名称</label>
+      <input id="appName" type="text" placeholder="留空则自动为「公司名 远程协助」" spellcheck="false" />
+    </div>
+    <div class="field">
+      <label class="caption" for="installerName">安装包 / 快捷方式名称</label>
+      <input id="installerName" type="text" placeholder="留空则使用产品名称" spellcheck="false" />
+    </div>
+    <div class="field">
+      <label class="caption" for="role">默认身份</label>
+      <select id="role">
+        <option value="customer">求助端（客户使用）</option>
+        <option value="agent">客服端（客服使用）</option>
+      </select>
+    </div>
+    <div class="field full">
+      <label class="caption" for="serverUrl">公司服务器地址</label>
+      <input id="serverUrl" type="text" placeholder="https://desk.example.com（留空则安装后首次启动填写）" spellcheck="false" />
+      <div class="hint">填了地址并在下面勾选「锁定服务器地址」，客户安装后零配置；留空则是模板包，首次启动只问地址。</div>
+    </div>
+    <div class="field full">
+      <label class="caption">公司 Logo（Windows 图标）</label>
+      <div class="logo-row">
+        <div class="logo-preview" id="logo-preview"><span>未设置</span></div>
+        <div class="logo-actions">
+          <button type="button" class="ghost" id="pick-logo">选择图片…</button>
+          <div class="hint">支持 PNG / ICO，建议 256×256 正方形；PNG 会自动转成 ICO。</div>
+        </div>
+      </div>
+    </div>
+    <div class="field full">
+      <label class="caption">锁定设置</label>
+      <div class="checks">
+        <label><input type="checkbox" id="lockRole" /> 锁定身份（客户不能切换求助端/客服端）</label>
+        <label><input type="checkbox" id="lockServer" /> 锁定服务器地址（客户不能修改）</label>
+      </div>
+      <div class="hint">两个都勾选＝完全交付包；只勾身份＝客户首次启动填地址的模板包。</div>
+    </div>
+  </div>
+
+  <div class="callout" id="build-hint" hidden></div>
+  <div class="error" id="brand-error"></div>
+  <div class="ok" id="brand-ok"></div>
+
+  <div class="actions">
+    <button type="button" class="ghost" id="brand-exit">退出管理员</button>
+    <button type="button" class="ghost" id="brand-save">保存草稿</button>
+    <button type="button" class="primary" id="brand-export">导出品牌配置…</button>
+  </div>
+  <div class="meta" id="brand-meta"></div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let draft = {};
+    let meta = {};
+
+    function collect() {
+      return {
+        company: $('company').value.trim(),
+        appName: $('appName').value.trim(),
+        installerName: $('installerName').value.trim(),
+        role: $('role').value,
+        serverUrl: $('serverUrl').value.trim(),
+        lockRole: $('lockRole').checked,
+        lockServer: $('lockServer').checked,
+      };
+    }
+
+    function fill(data) {
+      draft = data || {};
+      $('company').value = draft.company || '';
+      $('appName').value = draft.appName || '';
+      $('installerName').value = draft.installerName || '';
+      $('role').value = draft.role === 'agent' ? 'agent' : 'customer';
+      $('serverUrl').value = draft.serverUrl || '';
+      $('lockRole').checked = draft.lockRole !== false;
+      $('lockServer').checked = draft.lockServer === true;
+      if (draft.icon) {
+        $('logo-preview').innerHTML = `<img src="file:///${String(draft.icon).replace(/\\/g, '/')}" alt="Logo" />`;
+      }
+    }
+
+    function showError(message) { $('brand-error').textContent = message || ''; }
+    function showOk(message) { $('brand-ok').textContent = message || ''; }
+
+    function setBusy(busy) {
+      ['brand-save', 'brand-export', 'pick-logo'].forEach((id) => { $(id).disabled = busy; });
+    }
+
+    async function init() {
+      const loaded = await window.helpdeskDesktop.brandLoad();
+      meta = loaded.meta || {};
+      fill(loaded.draft);
+      const lines = [
+        `导出目录：${meta.brandsDir || 'desktop/brands'}`,
+        `本机草稿：${meta.userData || ''}\\brand\\brand.json`,
+        `版本：v${meta.version || ''}`,
+      ];
+      $('brand-meta').textContent = lines.join('　|　');
+      if (meta.packaged) {
+        $('build-hint').hidden = false;
+        $('build-hint').textContent = '当前是打包后的程序：导出的品牌 JSON 需要拿到源码仓库里打包（node build.mjs --brand <文件> && node build-installer.mjs --brand <文件>）。';
+      }
+    }
+
+    $('pick-logo').addEventListener('click', async () => {
+      showError('');
+      setBusy(true);
+      try {
+        const result = await window.helpdeskDesktop.brandPickLogo();
+        if (result && result.ok) {
+          if (result.preview) {
+            $('logo-preview').innerHTML = `<img src="${result.preview}" alt="Logo" />`;
+          } else if (result.path) {
+            $('logo-preview').innerHTML = `<img src="file:///${String(result.path).replace(/\\/g, '/')}" alt="Logo" />`;
+          }
+          showOk('Logo 已载入，导出时会一起复制到 brands 目录。');
+        } else if (result && !result.canceled) {
+          showError(result.error || '选择图片失败');
+        }
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    $('brand-save').addEventListener('click', async () => {
+      showError(''); showOk('');
+      setBusy(true);
+      try {
+        const result = await window.helpdeskDesktop.brandSave(collect());
+        if (result && result.ok) showOk('草稿已保存。');
+        else showError((result && result.error) || '保存失败');
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    $('brand-export').addEventListener('click', async () => {
+      showError(''); showOk('');
+      setBusy(true);
+      try {
+        const result = await window.helpdeskDesktop.brandExport(collect());
+        if (result && result.ok) {
+          showOk(`已导出：${result.path}`);
+          showError('');
+        } else if (result && !result.canceled) {
+          showError(result.error || '导出失败');
+        }
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    $('brand-exit').addEventListener('click', () => window.helpdeskDesktop.brandExit());
+
+    init().catch((error) => showError(error.message));
+  </script>
+</body>
+</html>

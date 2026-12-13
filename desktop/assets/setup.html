@@ -18,6 +18,7 @@
     h1 { margin: 0 0 3px; font-size: 17px; font-weight: 600; }
     p.sub { margin: 0 0 16px; color: #6b7280; font-size: 12.5px; }
     .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+    .roles.three { grid-template-columns: 1fr 1fr 1fr; }
     .role {
       position: relative;
       display: block;
@@ -76,11 +77,19 @@
       <span class="title">客服端</span>
       <span class="desc">查看队列、认领并接入远程会话</span>
     </label>
+    <label class="role" data-role="admin" id="role-admin" hidden>
+      <input type="radio" name="role" value="admin" />
+      <span class="title">管理员</span>
+      <span class="desc">配置公司名称、Logo 与安装包名</span>
+    </label>
   </div>
   <form id="setup-form" autocomplete="off">
-    <label class="field" for="server-url">服务器地址</label>
-    <input id="server-url" name="server-url" type="text" placeholder="https://desk.example.com" spellcheck="false" />
-    <div class="hint">填写部署本系统的地址（客服工作台与求助页面都在该服务器上），不要带 /agent/ 之类的路径。</div>
+    <div id="server-block">
+      <label class="field" for="server-url">服务器地址</label>
+      <input id="server-url" name="server-url" type="text" placeholder="https://desk.example.com" spellcheck="false" />
+      <div class="hint">填写部署本系统的地址（客服工作台与求助页面都在该服务器上），不要带 /agent/ 之类的路径。</div>
+    </div>
+    <div class="hint" id="locked-hint" hidden></div>
     <div class="error" id="setup-error"></div>
     <div class="actions">
       <button type="button" class="ghost" id="setup-cancel">取消</button>
@@ -94,6 +103,26 @@
     const saveButton = document.getElementById('setup-save');
     const cancelButton = document.getElementById('setup-cancel');
     const roleCards = Array.from(document.querySelectorAll('.role'));
+    const roleGroup = document.getElementById('role-group');
+    const serverBlock = document.getElementById('server-block');
+    const lockedHint = document.getElementById('locked-hint');
+    const heading = document.querySelector('h1');
+    const subtitle = document.querySelector('p.sub');
+    let info = null;
+
+    async function enterAdminMode() {
+      showError('');
+      saveButton.disabled = true;
+      try {
+        const result = await window.helpdeskDesktop.saveSetup({ role: 'admin', serverUrl: '' });
+        if (result && result.ok) return;
+        showError((result && result.error) || '无法进入管理员模式');
+      } catch (error) {
+        showError(error && error.message ? error.message : '无法进入管理员模式');
+      } finally {
+        saveButton.disabled = false;
+      }
+    }
 
     function selectedRole() {
       const checked = document.querySelector('input[name="role"]:checked');
@@ -114,32 +143,59 @@
     }
 
     roleCards.forEach((card) => {
-      card.addEventListener('click', () => {
+      card.addEventListener('click', (event) => {
+        if (card.dataset.role === 'admin') {
+          event.preventDefault();
+          enterAdminMode();
+          return;
+        }
         showError('');
         selectRole(card.dataset.role);
       });
     });
 
+    function roleLabel(value) {
+      return value === 'agent' ? '客服端' : '求助端';
+    }
+
     async function init() {
       try {
-        const info = await window.helpdeskDesktop.getInfo();
-        if (info) {
-          if (info.role) selectRole(info.role);
-          if (info.serverUrl) input.value = info.serverUrl;
-        }
+        info = await window.helpdeskDesktop.getInfo();
       } catch {
         // The preload bridge is always present in production; ignore in tests.
       }
+      if (info) {
+        if (info.appName) document.title = info.appName;
+        if (info.lockRole) {
+          // Brand template: the role is fixed, only the company server is asked.
+          roleGroup.hidden = true;
+          heading.textContent = '填写公司服务器地址';
+          subtitle.textContent = `本安装包固定为${roleLabel(info.role)}，只需填写部署本系统的公司服务器地址。`;
+        }
+        if (info.lockServer && info.serverUrl) {
+          serverBlock.hidden = true;
+          lockedHint.hidden = false;
+          lockedHint.textContent = `服务器地址由安装包固定：${info.serverUrl}，如需更换请联系提供安装包的公司。`;
+        }
+        if (info.role) selectRole(info.role);
+        if (info.serverUrl) input.value = info.serverUrl;
+        const adminCard = document.getElementById('role-admin');
+        if (adminCard && info.adminAvailable) {
+          adminCard.hidden = false;
+          roleGroup.classList.add('three');
+        }
+      }
       if (!selectedRole()) selectRole('customer');
-      if (!input.value) input.focus();
+      if (serverBlock.hidden) saveButton.focus();
+      else if (!input.value) input.focus();
       else input.select();
     }
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       showError('');
-      const value = input.value.trim();
-      const role = selectedRole();
+      const value = info && info.lockServer ? info.serverUrl : input.value.trim();
+      const role = info && info.lockRole ? info.role : selectedRole();
       if (!role) {
         showError('请选择求助端或客服端');
         return;

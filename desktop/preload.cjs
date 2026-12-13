@@ -16,4 +16,10 @@ contextBridge.exposeInMainWorld('helpdeskDesktop', Object.freeze({
   setServerUrl: (url) => ipcRenderer.invoke('desktop:set-server-url', String(url || '')),
   closeSetup: () => ipcRenderer.invoke('desktop:close-setup'),
   retry: () => ipcRenderer.invoke('desktop:retry-load'),
+  brandLoad: () => ipcRenderer.invoke('desktop:brand-load'),
+  brandPickLogo: () => ipcRenderer.invoke('desktop:brand-pick-logo'),
+  brandSave: (draft) => ipcRenderer.invoke('desktop:brand-save', draft),
+  brandExport: (draft) => ipcRenderer.invoke('desktop:brand-export', draft),
+  brandClose: () => ipcRenderer.invoke('desktop:brand-close'),
+  brandExit: () => ipcRenderer.invoke('desktop:brand-exit'),
 }));

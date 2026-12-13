@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { readLocalIdentity } = require('./identity-source');
+const { icoFromPng } = require('./ico.cjs');
 
 // One executable, two roles. The role is stored in the user config and can be
 // switched from the setup window (or the tray/menu); the app relaunches into
@@ -47,7 +48,7 @@ function safelyRead(file) {
 
 function normalizeRole(value) {
   const normalized = String(value || '').toLowerCase();
-  return normalized === 'agent' || normalized === 'customer' ? normalized : '';
+  return normalized === 'agent' || normalized === 'customer' || normalized === 'admin' ? normalized : '';
 }
 
 function setRole(value) {
@@ -56,6 +57,18 @@ function setRole(value) {
 
 function isAgent() {
   return role === 'agent';
+}
+
+function isAdmin() {
+  return role === 'admin';
+}
+
+// The brand editor is a local tool for the delivery team. Customer-facing
+// packages lock both the role and the server address and therefore hide it;
+// a template package (lockRole only) or DESKTOP_ADMIN=1 keeps it available.
+function adminRoleAvailable() {
+  if (process.env.DESKTOP_ADMIN === '1') return true;
+  return !(config.lockRole === true && config.lockServer === true);
 }
 
 function productName() {
@@ -67,6 +80,7 @@ function displayName() {
 }
 
 function windowTitle() {
+  if (isAdmin()) return `${displayName()}（管理员 · 品牌配置）`;
   if (config.appName) return `${config.appName}（${isAgent() ? '客服端' : '求助端'}）`;
   return productName();
 }
@@ -117,15 +131,35 @@ function loadPackagedConfig() {
 function applyConfiguration() {
   const packaged = loadPackagedConfig();
   const user = readUserConfig();
-  const locked = packaged.locked === true;
-  config = { ...DEFAULT_CONFIG, ...packaged, ...user };
-  if (locked) {
-    // A locked delivery build always uses the packaged address and role; user
-    // config and environment variables must not redirect it to another server.
-    config = { ...config, company: packaged.company || '', appName: packaged.appName || '', locked: true, serverUrl: packaged.serverUrl || '', role: packaged.role || '' };
+  // Older branded packages only had `locked`; treat it as both role and server
+  // locked. New packages lock the role and the server address independently so
+  // a template package can fix the role but still ask for the company server.
+  const legacyLocked = packaged.locked === true;
+  const lockRole = packaged.lockRole === true || (packaged.lockRole === undefined && legacyLocked);
+  const lockServer = packaged.lockServer === true || (packaged.lockServer === undefined && legacyLocked);
+  config = { ...DEFAULT_CONFIG, ...packaged, ...user, locked: legacyLocked, lockRole, lockServer };
+  if (lockRole || lockServer) {
+    // A locked build must not be redirected to another server/role by user
+    // config or environment variables.
+    config = {
+      ...config,
+      company: packaged.company || '',
+      appName: packaged.appName || '',
+      ...(lockServer ? { serverUrl: packaged.serverUrl || '' } : {}),
+      ...(lockRole ? { role: packaged.role || '' } : {}),
+    };
   }
-  setRole(locked ? packaged.role : (EXPLICIT_ROLE || user.role || packaged.role || PACKAGED_ROLE));
-  const candidate = String(locked
+  setRole(lockRole ? packaged.role : (EXPLICIT_ROLE || user.role || packaged.role || PACKAGED_ROLE));
+  if (isAdmin() && !adminRoleAvailable()) {
+    setRole('');
+  }
+  // The brand editor never connects to a helpdesk server, so it counts as
+  // configured as soon as it is allowed.
+  if (isAdmin() && adminRoleAvailable()) {
+    serverUrl = serverUrl || '';
+    return false;
+  }
+  const candidate = String(lockServer
     ? packaged.serverUrl || ''
     : (process.env.HELPDESK_SERVER_URL || user.serverUrl || packaged.serverUrl || '')).trim();
   if (!candidate) {
@@ -344,6 +378,113 @@ function openSetupWindow({ firstRun = false } = {}) {
   return setupWindow;
 }
 
+// ---------------------------------------------------------------------------
+// 管理员模式：本机品牌配置编辑器
+//
+// 交付团队用它在客户端里直接改公司名、logo 与安装包名，导出的 JSON 交给
+// `node build.mjs --brand <file>` 即可出公司专属安装包。客户机上的完整锁定包
+// 不显示这个入口。
+// ---------------------------------------------------------------------------
+let brandWindow = null;
+const BRANDS_DIR = path.join(__dirname, 'brands');
+
+function brandDir() {
+  return path.join(app.getPath('userData'), 'brand');
+}
+
+function brandDraftFile() {
+  return path.join(brandDir(), 'brand.json');
+}
+
+function brandLogoFile() {
+  return path.join(brandDir(), 'logo.ico');
+}
+
+function readBrandDraft() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(brandDraftFile(), 'utf8'));
+    if (parsed && typeof parsed === 'object') {
+      return { ...parsed, icon: parsed.icon ? brandLogoFile() : '' };
+    }
+  } catch {
+    // Fall through to defaults.
+  }
+  return {
+    company: config.company || '',
+    appName: config.appName || '',
+    installerName: '',
+    executableName: 'CrossDesk',
+    role: config.role === 'agent' ? 'agent' : 'customer',
+    serverUrl: config.serverUrl || serverUrl || '',
+    lockRole: true,
+    lockServer: false,
+    icon: '',
+  };
+}
+
+function saveBrandDraft(draft) {
+  const safe = {
+    company: String(draft.company || '').trim(),
+    appName: String(draft.appName || '').trim(),
+    installerName: String(draft.installerName || '').trim(),
+    executableName: String(draft.executableName || 'CrossDesk').trim() || 'CrossDesk',
+    role: draft.role === 'agent' ? 'agent' : 'customer',
+    serverUrl: String(draft.serverUrl || '').trim(),
+    lockRole: draft.lockRole !== false,
+    lockServer: draft.lockServer === true,
+    icon: fs.existsSync(brandLogoFile()) ? 'logo.ico' : '',
+  };
+  if (!safe.company) throw new Error('公司名称不能为空');
+  if (safe.serverUrl) {
+    try {
+      safe.serverUrl = normalizeServerUrl(safe.serverUrl);
+    } catch {
+      throw new Error('服务器地址需要以 http:// 或 https:// 开头');
+    }
+  }
+  fs.mkdirSync(brandDir(), { recursive: true });
+  fs.writeFileSync(brandDraftFile(), `${JSON.stringify(safe, null, 2)}\n`, 'utf8');
+  return safe;
+}
+
+function openBrandWindow() {
+  if (brandWindow && !brandWindow.isDestroyed()) {
+    brandWindow.show();
+    brandWindow.focus();
+    return brandWindow;
+  }
+  if (setupWindow) {
+    setupWindow.close();
+    setupWindow = null;
+  }
+  brandWindow = new BrowserWindow({
+    width: 860,
+    height: 760,
+    minWidth: 760,
+    minHeight: 640,
+    autoHideMenuBar: true,
+    title: `品牌配置（管理员） - ${displayName()}`,
+    backgroundColor: '#f4f7fb',
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      devTools: !app.isPackaged,
+    },
+  });
+  brandWindow.setMenuBarVisibility(false);
+  brandWindow.on('closed', () => {
+    brandWindow = null;
+  });
+  brandWindow.loadFile(path.join(__dirname, 'assets', 'brand.html')).catch((error) => {
+    console.error('Failed to load brand window:', error.message);
+  });
+  return brandWindow;
+}
+
 function relaunchWithConfiguration(message) {
   notify(productName(), message);
   setTimeout(() => {
@@ -355,24 +496,57 @@ function relaunchWithConfiguration(message) {
 // Saves the setup form. When the role changes we relaunch: the window, menus
 // and the page entry depend on it.
 function applySetup(value) {
-  if (config.locked) {
-    return { ok: false, error: '这个安装包已锁定服务器配置，不能修改' };
-  }
+  const lockRole = config.lockRole === true;
+  const lockServer = config.lockServer === true;
   const payload = value && typeof value === 'object' ? value : {};
-  const requestedRole = normalizeRole(payload.role);
+  const rawRequestedRole = String(payload.role || '').toLowerCase();
+  if (rawRequestedRole === 'admin') {
+    if (!adminRoleAvailable()) {
+      return { ok: false, error: '这个安装包不提供管理员模式' };
+    }
+    try {
+      writeUserConfig({ role: 'admin' });
+    } catch (error) {
+      return { ok: false, error: `保存配置失败：${error.message}` };
+    }
+    setRole('admin');
+    config = { ...config, role: 'admin' };
+    if (setupWindow) {
+      const window = setupWindow;
+      setupWindow = null;
+      window.close();
+    }
+    if (mainWindow) mainWindow.hide();
+    openBrandWindow();
+    return { ok: true, switched: true, admin: true };
+  }
+  if (lockRole && lockServer) {
+    return { ok: false, error: '这个安装包已锁定服务器与身份，不能修改' };
+  }
+  const requestedRole = lockRole ? role : normalizeRole(payload.role);
   if (!requestedRole) return { ok: false, error: '请选择身份：客服端或求助端' };
-  if (EXPLICIT_ROLE && requestedRole !== EXPLICIT_ROLE) {
+  if (!lockRole && EXPLICIT_ROLE && requestedRole !== EXPLICIT_ROLE) {
     return { ok: false, error: `当前由启动参数强制为 ${EXPLICIT_ROLE}，请去掉 --role 后再切换` };
   }
-  let normalized;
-  try {
-    normalized = normalizeServerUrl(String(payload.serverUrl || ''));
-  } catch {
-    return { ok: false, error: '请输入 http:// 或 https:// 开头的服务器地址，例如 https://desk.example.com' };
+  const rawServer = String(payload.serverUrl || '').trim();
+  let normalized = serverUrl;
+  if (lockServer) {
+    if (rawServer && rawServer !== serverUrl) {
+      return { ok: false, error: '这个安装包已锁定服务器地址，不能修改；如需更换请联系提供安装包的公司' };
+    }
+  } else {
+    try {
+      normalized = normalizeServerUrl(rawServer);
+    } catch {
+      return { ok: false, error: '请输入 http:// 或 https:// 开头的服务器地址，例如 https://desk.example.com' };
+    }
   }
   const roleChanged = requestedRole !== role || !mainWindow;
   try {
-    writeUserConfig({ serverUrl: normalized, role: requestedRole });
+    writeUserConfig({
+      ...(lockServer ? {} : { serverUrl: normalized }),
+      ...(lockRole ? {} : { role: requestedRole }),
+    });
   } catch (error) {
     return { ok: false, error: `保存配置失败：${error.message}` };
   }
@@ -412,6 +586,16 @@ function applyAutoLaunch(enabled) {
   }
 }
 
+// The setup window is only useful for whichever part is not locked.
+function setupMenuLabel() {
+  const lockRole = config.lockRole === true;
+  const lockServer = config.lockServer === true;
+  if (lockRole && lockServer) return '';
+  if (lockRole) return '服务器地址…';
+  if (lockServer) return '身份设置…';
+  return '身份与服务器设置…';
+}
+
 function createTray() {
   if (!fs.existsSync(trayPath)) return;
   const image = nativeImage.createFromPath(trayPath);
@@ -423,9 +607,8 @@ function createTray() {
     { label: '刷新页面', click: loadApp },
     { label: '退出', click: () => { isQuitting = true; app.quit(); } },
   ];
-  if (!config.locked) {
-    template.splice(1, 0, { label: '身份与服务器设置…', click: () => openSetupWindow() });
-  }
+  const setupLabel = setupMenuLabel();
+  if (setupLabel) template.splice(1, 0, { label: setupLabel, click: () => openSetupWindow() });
   tray.setContextMenu(Menu.buildFromTemplate(template));
   tray.on('double-click', showWindow);
   tray.on('click', showWindow);
@@ -458,10 +641,11 @@ function installApplicationMenu() {
         { label: '显示主窗口', accelerator: 'CmdOrCtrl+Shift+H', click: showWindow },
         { label: '刷新', accelerator: 'CmdOrCtrl+R', click: loadApp },
         { type: 'separator' },
-        ...(config.locked ? [] : [{ label: '身份与服务器设置…', click: () => openSetupWindow() }]),
+        ...(setupMenuLabel() ? [{ label: setupMenuLabel(), click: () => openSetupWindow() }] : []),
+        ...(adminRoleAvailable() ? [{ label: '品牌配置（管理员）…', click: () => openBrandWindow() }] : []),
         ...(crossDeskInstallerFile() ? [{ label: '安装 CrossDesk 组件…', click: () => promptInstallCrossDesk() }] : []),
         {
-          label: `当前身份：${isAgent() ? '客服端' : '求助端'}`,
+          label: `当前身份：${isAdmin() ? '管理员' : isAgent() ? '客服端' : '求助端'}`,
           enabled: false,
         },
         {
@@ -604,15 +788,112 @@ function registerIpc() {
     appName: displayName(),
     company: config.company || '',
     locked: Boolean(config.locked),
+    lockRole: config.lockRole === true,
+    lockServer: config.lockServer === true,
     serverUrl,
     configured: Boolean(serverUrl && role),
     version: app.getVersion(),
     packaged: app.isPackaged,
+    adminAvailable: adminRoleAvailable(),
   }));
   ipcMain.handle('desktop:save-setup', (_event, value) => applySetup(value));
   ipcMain.handle('desktop:set-server-url', (_event, value) => applySetup({ serverUrl: value, role: role }));
   ipcMain.handle('desktop:close-setup', () => {
     setupWindow?.close();
+    return true;
+  });
+
+  // ---- 品牌配置（管理员模式） ------------------------------------------
+  ipcMain.handle('desktop:brand-load', () => ({
+    ok: true,
+    draft: readBrandDraft(),
+    meta: {
+      brandsDir: BRANDS_DIR,
+      userData: app.getPath('userData'),
+      packaged: app.isPackaged,
+      version: app.getVersion(),
+      available: adminRoleAvailable(),
+    },
+  }));
+  ipcMain.handle('desktop:brand-pick-logo', async () => {
+    const result = await dialog.showOpenDialog(brandWindow || undefined, {
+      title: '选择公司 Logo',
+      properties: ['openFile'],
+      filters: [{ name: '图片', extensions: ['png', 'ico'] }],
+    });
+    const file = result.filePaths?.[0];
+    if (result.canceled || !file) return { ok: false, canceled: true };
+    try {
+      const buffer = fs.readFileSync(file);
+      let preview = '';
+      const ext = path.extname(file).toLowerCase();
+      if (ext === '.png') {
+        const ico = icoFromPng(buffer);
+        fs.mkdirSync(brandDir(), { recursive: true });
+        fs.writeFileSync(brandLogoFile(), ico);
+        preview = `data:image/png;base64,${buffer.toString('base64')}`;
+      } else if (ext === '.ico') {
+        fs.mkdirSync(brandDir(), { recursive: true });
+        fs.writeFileSync(brandLogoFile(), buffer);
+      } else {
+        return { ok: false, error: '只支持 PNG 或 ICO 图片' };
+      }
+      return { ok: true, path: brandLogoFile(), preview };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+  ipcMain.handle('desktop:brand-save', (_event, draft) => {
+    try {
+      return { ok: true, draft: saveBrandDraft(draft || {}) };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+  ipcMain.handle('desktop:brand-export', async (_event, draft) => {
+    try {
+      const saved = saveBrandDraft(draft || {});
+      const slug = saved.company.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]+/g, '-').replace(/^-+|-+$/g, '') || 'brand';
+      fs.mkdirSync(BRANDS_DIR, { recursive: true });
+      const result = await dialog.showSaveDialog(brandWindow || undefined, {
+        title: '导出品牌配置',
+        defaultPath: path.join(BRANDS_DIR, `${slug}.json`),
+        filters: [{ name: '品牌配置', extensions: ['json'] }],
+      });
+      if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+      const target = result.filePath;
+      const base = path.basename(target, path.extname(target));
+      const hasLogo = fs.existsSync(brandLogoFile());
+      const exported = {
+        company: saved.company,
+        appName: saved.appName || `${saved.company} 远程协助`,
+        installerName: saved.installerName || saved.appName || `${saved.company} 远程协助`,
+        executableName: saved.executableName,
+        role: saved.role,
+        serverUrl: saved.serverUrl,
+        lockRole: saved.lockRole,
+        lockServer: saved.lockServer,
+        ...(hasLogo ? { icon: `${base}-logo.ico` } : {}),
+        notes: '用 node build.mjs --brand <本文件> 打包；然后再运行 node build-installer.mjs --brand <本文件>。',
+      };
+      await fs.promises.mkdir(path.dirname(target), { recursive: true });
+      await fs.promises.writeFile(target, `${JSON.stringify(exported, null, 2)}\n`, 'utf8');
+      if (hasLogo) {
+        await fs.promises.copyFile(brandLogoFile(), path.join(path.dirname(target), `${base}-logo.ico`));
+      }
+      return { ok: true, path: target };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  });
+  ipcMain.handle('desktop:brand-close', () => {
+    brandWindow?.close();
+    return true;
+  });
+  ipcMain.handle('desktop:brand-exit', () => {
+    try { writeUserConfig({ role: '' }); } catch {}
+    app.relaunch();
+    app.exit(0);
     return true;
   });
   ipcMain.handle('desktop:retry-load', () => {
@@ -685,10 +966,16 @@ if (!app.requestSingleInstanceLock()) {
     }
     if (needsSetup) {
       openSetupWindow({ firstRun: true });
+    } else if (isAdmin() && adminRoleAvailable()) {
+      openBrandWindow();
     } else {
       createWindow();
     }
     app.on('activate', () => {
+      if (isAdmin() && adminRoleAvailable()) {
+        openBrandWindow();
+        return;
+      }
       if (serverUrl && role) showWindow();
       else openSetupWindow({ firstRun: true });
     });

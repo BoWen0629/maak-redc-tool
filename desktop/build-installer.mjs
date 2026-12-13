@@ -80,9 +80,17 @@ const viVersion = parts.slice(0, 4).join('.');
 const outDir = path.join(distRoot, 'installers');
 fs.mkdirSync(outDir, { recursive: true });
 const safeName = `${slug}${role ? `-${role}` : ''}-Setup-${version}.exe`;
-const outFile = path.resolve(arg('--out') || path.join(outDir, safeName));
+const installerFileName = brand?.installerName
+  ? `${brand.installerName.replace(/[\\/:*?"<>|]/g, '-').trim()}-Setup-${version}.exe`
+  : safeName;
+const outFile = path.resolve(arg('--out') || path.join(outDir, installerFileName));
 
-const iconFile = path.join(__dirname, 'assets', 'app.ico');
+const iconArg = arg('--icon') || brand?.icon || '';
+const iconFile = iconArg ? path.resolve(iconArg) : path.join(__dirname, 'assets', 'app.ico');
+if (iconArg && !fs.existsSync(iconFile)) {
+  console.error(`[installer] 找不到图标文件: ${iconFile}`);
+  process.exit(1);
+}
 const appDirName = brand ? `CrossDesk-${slug}` : 'CrossDesk';
 
 const escapeNsis = (value) => String(value).replace(/\$/g, '$$');

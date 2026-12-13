@@ -193,24 +193,78 @@ pnpm build        # 不设置 DESKTOP_SERVER_URL
 
 生成的客户端第一次启动会弹「身份与服务器地址」窗口，用户选「求助端 / 客服端」并填 `https://desk.example.com` 即可。地址和身份保存在用户目录，后续可从菜单/托盘「身份与服务器设置…」修改（切换身份会重启程序）。
 
-### 4.2 预置包（最终用户零配置）
+### 4.2 品牌包（每家公司一个安装包，推荐）
+
+最省事的方式：在桌面客户端里选「管理员」，改公司名/Logo/安装包名后点「导出品牌配置…」，导出的 JSON 直接用于下面第 2、3 步（图标会自动带上）。手写品牌文件也可以：
 
 ```powershell
-$env:DESKTOP_SERVER_URL = "https://desk.example.com"
-$env:DESKTOP_ROLE = "customer"   # 可选：customer / agent；不设置则首启让用户选
-pnpm build
+cd desktop
+
+# 1) 复制品牌模板，改成这家公司的名字
+#    字段含义见 docs/MULTI-TENANT.md 第 2 节
+Copy-Item brands\example.json brands\a-company.json
+
+# 2) 打包（--server-url 可以在打包时补地址，品牌 JSON 里也可以直接填）
+pnpm build -- --brand brands/a-company.json --server-url https://help.a-company.com
+
+# 3) 生成单文件安装程序
+pnpm build:installer -- --brand brands/a-company.json
+
+# 4) 代码签名（自签名证书，首次运行自动生成）
+pnpm sign -- --app-dir dist-final/company-customer-win32-x64
+pnpm sign -- --files dist-final/installers/crossdesk-customer-Setup-1.0.0.exe
 ```
 
-地址（和可选身份）会被写进 exe 同级的 `config.json` / `resources/role.txt`，安装完直接进工作台。适合「同一个客户多台电脑、服务器固定」的交付方式；换服务器时让用户从设置窗口改地址，或重新打包。
+品牌包会把公司名、服务器地址、身份写进 `config.json` 并锁定：客户安装后打开即用，界面上没有任何服务器/身份入口。客服端用同样的方法，把品牌文件里的 `role` 改成 `"agent"` 单独出一个包。
+
+完整步骤（含 A/B 两家公司并行交付、模板包、可切换包）见 [MULTI-TENANT.md](MULTI-TENANT.md)。
 
 产物：
 
 ```text
 desktop/dist-final/CrossDesk-win32-x64/
  └── CrossDesk.exe
+desktop/dist-final/installers/company-customer-Setup-1.0.0.exe   # 单文件安装程序
 ```
 
-正式分发前建议做代码签名，否则 SmartScreen 会提示未知发布者。
+### 4.3 客户公司服务器地址的三种配置方式
+
+交接给客户公司时，服务器地址按场景选一种：
+
+| 方式 | 谁配置 | 适用场景 | 做法 |
+| --- | --- | --- | --- |
+| 打包时写死（推荐） | 交付方 | 正式交付、客户零配置 | 品牌 JSON 填 `serverUrl`，或打包加 `--server-url https://客户地址` |
+| 模板包 + 首启填写 | 客户公司 | 先出通用包、地址后定 | 品牌 JSON 的 `serverUrl` 留空、`"lockServer": false`；客户安装后第一次启动只填服务器地址 |
+| 安装后手动修改 | 客户公司 | 试用、地址会变 | 同上，之后从托盘/菜单「服务器地址…」修改 |
+
+客户怎么知道自己该填什么：交接文档里写明「客服工作台地址」即可，例如 `https://help.a-company.com`；客户端只需要这个 origin，不要带 `/agent/`、`/help/` 等路径，也支持 `http://`（内网无域名时）。
+
+验证地址是否填对：浏览器打开 `https://客户地址/healthz` 应返回 `{"ok":true,...}`；客户端填完后会直接进入求助页/客服工作台，连不上会显示「无法连接到服务器」的离线页并自动重试。
+
+### 4.4 代码签名（当前使用自签名）
+
+未签名的 exe 会显示「未知发布者」。项目内置自签名流程（无需购买证书）：
+
+```powershell
+cd desktop
+pnpm sign -- --app-dir dist-final/CrossDesk-win32-x64
+pnpm sign -- --files dist-final/installers/crossdesk-Setup-1.0.0.exe
+```
+
+首次运行会在当前用户的证书存储里创建 `CN=CrossDesk Helpdesk Delivery` 代码签名证书（3 年有效），并导出：
+
+- `desktop/signing/codesign.pfx`：含私钥，**不要外发、不要提交 git**（已在 .gitignore）；
+- `desktop/signing/codesign.cer`：公钥证书，**随安装包一起发给客户**。
+
+客户机信任步骤（自签名必须做，否则仍提示未知发布者）：
+
+1. 双击 `codesign.cer` →「安装证书」→「本地计算机」→「受信任的根证书颁发机构」→ 完成；
+2. 再导入一次到「受信任的发布者」；
+3. 右键安装程序 →「属性 → 数字签名」应显示「此数字签名正常」。
+
+签名的正确顺序：先签打包目录里的 `CrossDesk.exe`，再生成安装程序，最后签安装程序本身。换正式证书时，把 PFX 放到 `desktop/signing/codesign.pfx`（或用 `SIGN_PFX_PASSWORD` 指定口令）再执行同样的命令即可，脚本会自动复用。
+
+注意：自签名能避免「未知发布者」，但 SmartScreen 的蓝色拦截（基于下载声誉）仍可能出现，点「更多信息 → 仍要运行」即可；要彻底消除需购买公共 CA 的代码签名证书。
 
 ## 5. 换服务器 / 多实例
 
@@ -292,6 +346,35 @@ sudo node scripts/update.mjs --rollback /opt/backups/helpdesk/20261213-2100
 **首次登录密码在哪？**
 向导会打印一次；没记录的话看服务器上的 `.env` 的 `ADMIN_PASSWORD`。若该值为空，
 首次启动会生成 `data/initial-admin-password.txt`。
+
+**怎么改管理员密码？**
+
+```bash
+# 1. 生成新密码（至少 8 位，建议 20 位随机）
+NEW_PASSWORD=$(openssl rand -base64 18)
+echo "$NEW_PASSWORD"        # 记到密码管理器
+
+# 2. 写入 .env 并重启（只影响管理员登录，不影响已加密的历史记录）
+sudo sed -i "s|^ADMIN_PASSWORD=.*|ADMIN_PASSWORD=${NEW_PASSWORD}|" /opt/helpdesk/.env
+sudo systemctl restart helpdesk
+
+# 3. 验证：用新密码登录 /agent/，旧密码应失效
+```
+
+也可以登录后在 `/agent/` 右上角「修改密码」自助修改；`ADMIN_PASSWORD` 只在首次启动
+建库时用于创建管理员，库建好后以数据库里的密码为准。
+
+**`CREDENTIALS_KEY` 怎么备份？**
+
+它用于加密求助者提交的设备密码，**丢了就无法解密历史记录**，所以要在交付时单独保存：
+
+```bash
+sudo grep '^CREDENTIALS_KEY=' /opt/helpdesk/.env
+# 把输出保存到公司的密码管理器（不要放进 git、不要写进交付文档）
+```
+
+它不能随意更换：换 key 后旧记录全部解不开（新记录正常）。确实要换，只能
+「换 key 并接受历史记录不可读」，或先导出/清理旧请求。
 
 **客服页面队列不动？**
 反向代理必须关闭缓冲（本项目模板已处理）；同时确认 `TRUST_PROXY=1`。
