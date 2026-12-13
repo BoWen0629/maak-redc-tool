@@ -15,6 +15,7 @@
     cancelTimer: null,
     cancelArmed: false,
     submitting: false,
+    elapsed: { baseMs: 0, at: 0 },
   };
 
   const els = {};
@@ -56,6 +57,17 @@
     state.heartbeatTimer = null;
     state.tickTimer = null;
     state.cancelTimer = null;
+  }
+
+  // Elapsed time is anchored to the server clock (waitMs in the snapshot) so a
+  // skewed client clock (common in VMs) can no longer make the timer disagree
+  // with the agent console.
+  function setRequest(request) {
+    state.request = request;
+    state.elapsed = {
+      baseMs: request && Number.isFinite(request.waitMs) ? request.waitMs : 0,
+      at: Date.now(),
+    };
   }
 
   function isActive() {
@@ -149,8 +161,11 @@
   }
 
   function duration(request) {
-    const end = request.closedAt || request.connectedAt || Date.now();
-    return Math.max(0, end - request.createdAt);
+    if (!request) return 0;
+    const end = request.closedAt || request.connectedAt;
+    if (end) return Math.max(0, end - request.createdAt);
+    if (!state.elapsed.at) return 0;
+    return Math.max(0, state.elapsed.baseMs + (Date.now() - state.elapsed.at));
   }
 
   function finalMessage(request) {
@@ -180,7 +195,7 @@
     try {
       const data = await UI.api("/api/requests/current");
       state.heartbeatMs = data.heartbeatMs || state.heartbeatMs;
-      state.request = data.request;
+      setRequest(data.request);
       render();
       if (isActive()) startTimers();
       else clearTimers();
@@ -207,7 +222,7 @@
     try {
       const data = await UI.api(`/api/requests/${state.request.id}/heartbeat`, { method: "POST" });
       state.heartbeatMs = data.heartbeatMs || state.heartbeatMs;
-      state.request = data.request;
+      setRequest(data.request);
       render();
     } catch (error) {
       if (error.status === 404 || error.status === 401) {
@@ -302,7 +317,7 @@
     UI.setBusy(els.submitButton, true, "正在排队…");
     try {
       const data = await UI.api("/api/requests", { method: "POST", body: payload });
-      state.request = data.request;
+      setRequest(data.request);
       state.heartbeatMs = data.heartbeatMs || state.heartbeatMs;
       els.devicePassword.value = "";
       if (data.resumed) UI.toast("已恢复你当前的排队请求。", "info");

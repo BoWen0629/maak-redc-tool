@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const {
   extractIdentity,
+  extractIdentityFromBuffer,
   listCandidateFiles,
   profileDirectories,
   readLocalIdentity,
@@ -86,4 +87,28 @@ test("profileDirectories follows APPDATA and LOCALAPPDATA", () => {
   assert.equal(directories[0], path.join("C:\\local", "CrossDesk", "cache"));
   assert.equal(directories[1], path.join("C:\\local", "CrossDesk"));
   assert.equal(directories[2], path.join("C:\\roaming", "CrossDesk"));
+});
+
+test("reads the identity out of CrossDesk's binary credential cache", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "crossdesk-cache-"));
+  const cacheDir = path.join(root, "cache");
+  fs.mkdirSync(cacheDir, { recursive: true });
+  // Mimic the fixed-size struct: magic/version + "id@password" in a char array.
+  const body = Buffer.alloc(512, 0);
+  body.write("210022241@T0wvfL", 64, "latin1");
+  fs.writeFileSync(path.join(cacheDir, "secure_cache_v3.enc"), body);
+
+  const result = readLocalIdentity({ directories: [root] });
+  assert.equal(result.ok, true);
+  assert.equal(result.deviceId, "210022241");
+  assert.equal(result.password, "T0wvfL");
+  assert.equal(result.source, path.join(cacheDir, "secure_cache_v3.enc"));
+});
+
+test("binary cache files are listed even though .enc is not a text extension", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "crossdesk-cache-"));
+  fs.writeFileSync(path.join(root, "secure_cache.enc"), Buffer.alloc(8));
+  const files = listCandidateFiles([root]).map((file) => path.basename(file));
+  assert.ok(files.includes("secure_cache.enc"));
+  assert.equal(extractIdentityFromBuffer(Buffer.from("no identity here")), null);
 });

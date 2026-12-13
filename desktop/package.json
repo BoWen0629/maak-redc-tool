@@ -1,8 +1,8 @@
 {
   "name": "crossdesk-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "CrossDesk 协助台 Windows 桌面应用（同一程序可切换求助端/客服端）",
+  "description": "CrossDesk 鍗忓姪鍙?Windows 妗岄潰搴旂敤锛堝悓涓€绋嬪簭鍙垏鎹㈡眰鍔╃/瀹㈡湇绔級",
   "type": "commonjs",
   "main": "main.cjs",
   "scripts": {
@@ -18,3 +18,4 @@
     "electron": "^38.0.0"
   }
 }
+

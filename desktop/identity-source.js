@@ -19,6 +19,10 @@ const os = require('node:os');
 const DEVICE_ID_RE = /^\d{9}$/;
 const PASSWORD_RE = /^[0-9A-Za-z]{6}$/;
 const TEXT_EXTENSIONS = new Set(['.json', '.ini', '.cfg', '.conf', '.txt', '.xml', '.dat', '.properties', '.yaml', '.yml']);
+// CrossDesk keeps the logged-in identity in a fixed-size binary credential
+// cache (secure_cache_v3.enc). Its name has no text extension, so it must be
+// allow-listed explicitly.
+const BINARY_CACHE_RE = /^secure_cache(_v\d+)?\.enc$/i;
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_FILES = 80;
 
@@ -135,6 +139,16 @@ function extractIdentity(text) {
   return null;
 }
 
+// The credential cache stores the identity as "<9 digit id>@<6 char password>"
+// inside a fixed-layout struct, so a UTF-8 read exposes it as plain ASCII bytes.
+function extractIdentityFromBuffer(buffer) {
+  if (!buffer || !buffer.length) return null;
+  const latin = buffer.toString('latin1');
+  const match = latin.match(/(\d{9})@([0-9A-Za-z]{6})/);
+  if (match && validPair(match[1], match[2])) return { deviceId: match[1], password: match[2] };
+  return null;
+}
+
 function listCandidateFiles(directories, maxDepth = 3) {
   const files = [];
   const seen = new Set();
@@ -155,7 +169,8 @@ function listCandidateFiles(directories, maxDepth = 3) {
       }
       if (!entry.isFile()) continue;
       if (seen.has(full)) continue;
-      if (!TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
+      const isBinaryCache = BINARY_CACHE_RE.test(entry.name);
+      if (!isBinaryCache && !TEXT_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
       if (/\.(lock|tmp|log)$/i.test(entry.name)) continue;
       seen.add(full);
       files.push(full);
@@ -178,7 +193,10 @@ function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_
     if (!stat.isFile() || stat.size > MAX_FILE_BYTES) continue;
     let text;
     try {
-      text = fs.readFileSync(file, 'utf8');
+      const buffer = fs.readFileSync(file);
+      const fromBinary = extractIdentityFromBuffer(buffer);
+      if (fromBinary) return { ok: true, ...fromBinary, source: file };
+      text = buffer.toString('utf8');
     } catch (error) {
       errors.push(`${path.basename(file)}: ${error.code || error.message}`);
       continue;
@@ -191,9 +209,10 @@ function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_
   return {
     ok: false,
     error: candidates.length
-      ? `已扫描 ${candidates.length} 个 CrossDesk 配置文件，但没有找到 9 位设备 ID 与 6 位密码`
+      ? `已扫描 ${candidates.length} 个 CrossDesk 配置文件，但没有找到 9 位设备 ID 与 6 位密码（请确认 CrossDesk 已登录，并处于 ID 连接模式）`
       : '没有找到 CrossDesk 配置目录，请确认 CrossDesk 已安装并至少启动过一次',
     scanned: candidates.length,
+    files: candidates,
     directories,
     errors,
   };
@@ -204,6 +223,7 @@ module.exports = {
   PASSWORD_RE,
   profileDirectories,
   extractIdentity,
+  extractIdentityFromBuffer,
   listCandidateFiles,
   readLocalIdentity,
 };
