@@ -1,5 +1,7 @@
 # 试用实例 / AI 自动化部署
 
+> 如果要把「部署 → 自检 → 输出测试账号密码」整件事直接交给 AI 代理，请给它单文件版手册：[docs/AI-TRIAL-HANDBOOK.md](AI-TRIAL-HANDBOOK.md)。本文是技术细节与参数说明。
+
 给客户开一套试用环境的目的是：对方不需要自备服务器，先在你这台机器上跑一套独立实例，用真实 CrossDesk 远程协助验证。这个文件说明怎么用一条命令创建、怎么让 AI 代理自动调用，以及这台服务器上的网络限制。
 
 脚本：`scripts/trial-instance.mjs`（不依赖第三方包，Node 24 即可运行；需要 root + nginx + systemd）。

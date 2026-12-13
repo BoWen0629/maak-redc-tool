@@ -239,7 +239,7 @@ sudo node scripts/trial-instance.mjs --name acme --json
 ```
 
 默认对外地址是 `http://<公网IP>/t/acme/`（子路径模式，不需要域名、不受未备案域名拦截），返回 JSON 里带管理员账号密码，直接交给客户即可。用完 `--destroy` 一键清理。
-完整参数、JSON 约定和给 AI 代理的调用约束见 [docs/AI-DEPLOY.md](docs/AI-DEPLOY.md)。
+完整参数与网络限制见 [docs/AI-DEPLOY.md](docs/AI-DEPLOY.md)；要把「部署→自检→交付账号密码」整件事交给 AI 代理，直接用单文件手册 [docs/AI-TRIAL-HANDBOOK.md](docs/AI-TRIAL-HANDBOOK.md)。
 
 ## 生产部署（Docker Compose + Caddy）
 
