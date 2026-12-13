@@ -357,7 +357,11 @@
       }
       els.deviceId.value = String(result.deviceId || "").replace(/\D/g, "").slice(0, 9);
       els.devicePassword.value = String(result.password || "").slice(0, 6);
-      UI.toast("已读取本机 CrossDesk 设备信息。", "success");
+      if (result.field === "self-hosted") {
+        UI.toast("读取到的是自建服务器身份，若连接失败请在 CrossDesk 里切回官方服务器。", "warning");
+      } else {
+        UI.toast("已读取本机 CrossDesk 设备信息。", "success");
+      }
     } catch (error) {
       setError(UI.errorMessage(error));
     } finally {

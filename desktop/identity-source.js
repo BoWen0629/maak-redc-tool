@@ -139,13 +139,51 @@ function extractIdentity(text) {
   return null;
 }
 
-// The credential cache stores the identity as "<9 digit id>@<6 char password>"
-// inside a fixed-layout struct, so a UTF-8 read exposes it as plain ASCII bytes.
+// CacheV3 layout (apps/desktop/src/common/credential_cache.h):
+//   uint32 magic = 0x33444358, uint32 version = 3,
+//   CacheV2 { char client_id_with_password[17]; ... char self_hosted_id[17]; },
+//   pending identity fields, checksum.
+// The public identity therefore starts at byte 8 and the old self-hosted
+// identity at byte 79. Both are stored as "<9 digit id>@<6 char password>".
+const CACHE_MAGIC = 0x33444358;
+const CACHE_VERSION = 3;
+const CACHE_PUBLIC_OFFSET = 8;
+const CACHE_SELF_HOSTED_OFFSET = 79;
+const IDENTITY_SLOT_BYTES = 17;
+
+function readCString(buffer, offset, size) {
+  if (offset + size > buffer.length) return '';
+  const slice = buffer.subarray(offset, offset + size);
+  const end = slice.indexOf(0);
+  return slice.subarray(0, end < 0 ? size : end).toString('latin1').trim();
+}
+
+function parseIdentityString(value, field) {
+  const match = String(value).match(/^(\d{9})@([0-9A-Za-z]{6})$/);
+  if (match && validPair(match[1], match[2])) {
+    return { deviceId: match[1], password: match[2], field };
+  }
+  return null;
+}
+
 function extractIdentityFromBuffer(buffer) {
   if (!buffer || !buffer.length) return null;
-  const latin = buffer.toString('latin1');
-  const match = latin.match(/(\d{9})@([0-9A-Za-z]{6})/);
-  if (match && validPair(match[1], match[2])) return { deviceId: match[1], password: match[2] };
+  if (buffer.length >= CACHE_SELF_HOSTED_OFFSET + IDENTITY_SLOT_BYTES
+      && buffer.readUInt32LE(0) === CACHE_MAGIC && buffer.readUInt32LE(4) === CACHE_VERSION) {
+    const candidates = [
+      ['public', readCString(buffer, CACHE_PUBLIC_OFFSET, IDENTITY_SLOT_BYTES)],
+      ['self-hosted', readCString(buffer, CACHE_SELF_HOSTED_OFFSET, IDENTITY_SLOT_BYTES)],
+    ];
+    for (const [field, value] of candidates) {
+      const parsed = parseIdentityString(value, field);
+      if (parsed) return parsed;
+    }
+  }
+  // Older caches (V1/V2) have no magic header; fall back to the raw pattern.
+  const match = buffer.toString('latin1').match(/(\d{9})@([0-9A-Za-z]{6})/);
+  if (match && validPair(match[1], match[2])) {
+    return { deviceId: match[1], password: match[2], field: 'raw' };
+  }
   return null;
 }
 
@@ -181,9 +219,10 @@ function listCandidateFiles(directories, maxDepth = 3) {
 }
 
 function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_FILES } = {}) {
-  const candidates = listCandidateFiles(directories).slice(0, maxFiles);
+  const all = listCandidateFiles(directories).slice(0, maxFiles);
   const errors = [];
-  for (const file of candidates) {
+  const candidates = [];
+  for (const file of all) {
     let stat;
     try {
       stat = fs.statSync(file);
@@ -191,6 +230,12 @@ function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_
       continue;
     }
     if (!stat.isFile() || stat.size > MAX_FILE_BYTES) continue;
+    candidates.push({ file, mtime: stat.mtimeMs });
+  }
+  // Newest first: a stale cache left behind by an earlier CrossDesk version
+  // must not win over the profile the user is actually logged into.
+  candidates.sort((left, right) => right.mtime - left.mtime);
+  for (const { file } of candidates) {
     let text;
     try {
       const buffer = fs.readFileSync(file);
@@ -212,7 +257,7 @@ function readLocalIdentity({ directories = profileDirectories(), maxFiles = MAX_
       ? `已扫描 ${candidates.length} 个 CrossDesk 配置文件，但没有找到 9 位设备 ID 与 6 位密码（请确认 CrossDesk 已登录，并处于 ID 连接模式）`
       : '没有找到 CrossDesk 配置目录，请确认 CrossDesk 已安装并至少启动过一次',
     scanned: candidates.length,
-    files: candidates,
+    files: candidates.map((candidate) => candidate.file),
     directories,
     errors,
   };

@@ -112,3 +112,40 @@ test("binary cache files are listed even though .enc is not a text extension", (
   assert.ok(files.includes("secure_cache.enc"));
   assert.equal(extractIdentityFromBuffer(Buffer.from("no identity here")), null);
 });
+
+test("parses the CacheV3 struct and prefers the public identity", () => {
+  const buffer = Buffer.alloc(448, 0);
+  buffer.writeUInt32LE(0x33444358, 0);
+  buffer.writeUInt32LE(3, 4);
+  buffer.write("883435311@qmREhc", 8, "latin1");
+  buffer.write("210022241@T0wvfL", 79, "latin1");
+  assert.deepEqual(extractIdentityFromBuffer(buffer), {
+    deviceId: "883435311",
+    password: "qmREhc",
+    field: "public",
+  });
+});
+
+test("readLocalIdentity prefers the most recently written cache", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "crossdesk-cache-"));
+  const cacheDir = path.join(root, "cache");
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const makeCache = (identity) => {
+    const buffer = Buffer.alloc(448, 0);
+    buffer.writeUInt32LE(0x33444358, 0);
+    buffer.writeUInt32LE(3, 4);
+    buffer.write(identity, 8, "latin1");
+    return buffer;
+  };
+  const stale = path.join(cacheDir, "secure_cache_v3.enc");
+  const fresh = path.join(root, "secure_cache.enc");
+  fs.writeFileSync(stale, makeCache("111111111@aaaaaa"));
+  fs.writeFileSync(fresh, makeCache("222222222@bbbbbb"));
+  const past = new Date(Date.now() - 60_000);
+  fs.utimesSync(stale, past, past);
+  const result = readLocalIdentity({ directories: [root] });
+  assert.equal(result.ok, true);
+  assert.equal(result.deviceId, "222222222");
+  assert.equal(result.source, fresh);
+  assert.equal(result.field, "public");
+});
