@@ -64,7 +64,7 @@ Node.js 协助台 ── SQLite（排队、客服账号、加密凭据）
 Copy-Item .env.example .env
 # 编辑 .env：
 #   MOCK_REMOTE=1
-#   ADMIN_PASSWORD=<至少10位密码>
+#   ADMIN_PASSWORD=<至少8位密码>
 node src/server.js
 ```
 
@@ -119,13 +119,13 @@ TRUST_PROXY=1
 MOCK_REMOTE=0
 CREDENTIALS_KEY=<32字节随机值base64>
 ADMIN_USERNAME=admin
-ADMIN_PASSWORD=<至少10位强密码>
+ADMIN_PASSWORD=<至少8位强密码>
 CROSSDESK_SIGNALING_URL=wss://<信令域名>:9099
 ```
 
 `CREDENTIALS_KEY` 丢失后，数据库里未完成的请求密码将无法解密。生产环境必须固定保存。
 
-新服务器初始化推荐用安装向导，一次生成 `.env`、systemd 单元和 nginx 站点（未填的密码/密钥会随机生成并打印一次）：
+新服务器初始化推荐用安装向导，一次生成 `.env`、systemd 单元和 nginx 站点（未填的管理员密码缺省为 `maaktest`（生产环境请务必修改），CREDENTIALS_KEY 会随机生成并打印一次）：
 
 ```bash
 node scripts/install.mjs --mode systemd \

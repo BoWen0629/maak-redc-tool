@@ -244,7 +244,7 @@ sudo systemctl start helpdesk
 
 - [ ] 生产必须 HTTPS，`BASE_URL` 写 `https://`（否则 Cookie 不带 Secure）
 - [ ] `.env` 权限 600，仅运行用户可读；`CREDENTIALS_KEY` 单独备份
-- [ ] 管理员密码 ≥ 10 位且不使用默认值；客服账号按人发放
+- [ ] 管理员密码 ≥ 8 位且不使用默认值；客服账号按人发放
 - [ ] 防火墙只放行 22 / 80 / 443（以及自建 CrossDesk 需要的端口）
 - [ ] 自建信令的证书被浏览器和 CrossDesk 客户端信任（IP 证书需导入根证书）
 - [ ] 数据库目录不在 Web 根目录下（本项目不会暴露静态目录）

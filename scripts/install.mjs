@@ -67,7 +67,7 @@ function usage() {
   --signaling <wss://...>   CrossDesk 信令地址；缺省沿用已有 .env 或官方公共地址
   --ice <json>              可选 ICE 配置 JSON 数组，写入 CROSSDESK_ICE_SERVERS_JSON
   --admin-user <name>       管理员账号，默认 admin
-  --admin-password <pw>     管理员密码；缺省随机生成并打印一次
+  --admin-password <pw>     管理员密码；缺省 maaktest（生产环境请修改）
   --port <n>                应用监听端口（systemd），默认 8787
   --data-dir <dir>          数据目录；systemd 默认 <app-dir>/data，docker 固定 /app/data
   --app-dir <dir>           systemd 安装目录，默认 /opt/helpdesk
@@ -251,7 +251,7 @@ function buildEnvEntries({ mode, host, isDomain, scheme, options, appDir, dataDi
   const keep = (key) => (options.force ? undefined : existing.get(key));
   env.set("CREDENTIALS_KEY", options.credentialsKey || keep("CREDENTIALS_KEY") || randomBytes(32).toString("base64"));
   env.set("ADMIN_USERNAME", options.adminUser || keep("ADMIN_USERNAME") || "admin");
-  env.set("ADMIN_PASSWORD", options.adminPassword || keep("ADMIN_PASSWORD") || generateSecret(18));
+  env.set("ADMIN_PASSWORD", options.adminPassword || keep("ADMIN_PASSWORD") || "maaktest");
   env.set("ADMIN_DISPLAY_NAME", "管理员");
   env.set("CROSSDESK_SIGNALING_URL", signaling);
   if (options.ice) env.set("CROSSDESK_ICE_SERVERS_JSON", options.ice);

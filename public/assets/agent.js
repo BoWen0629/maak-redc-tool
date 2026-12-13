@@ -1305,8 +1305,8 @@
       setText(els.resetError, "账号信息已失效，请关闭后重试");
       return;
     }
-    if (password.length < 10) {
-      setText(els.resetError, "新密码至少需要 10 位");
+    if (password.length < 8) {
+      setText(els.resetError, "新密码至少需要 8 位");
       els.resetPassword.focus();
       return;
     }
@@ -1351,8 +1351,8 @@
       els.newAgentUsername.focus();
       return;
     }
-    if (password.length < 10) {
-      setText(els.createAgentError, "初始密码至少需要 10 位");
+    if (password.length < 8) {
+      setText(els.createAgentError, "初始密码至少需要 8 位");
       els.newAgentPassword.focus();
       return;
     }
@@ -1398,8 +1398,8 @@
       els.currentPassword.focus();
       return;
     }
-    if (newPassword.length < 10) {
-      setText(els.passwordError, "新密码至少需要 10 位");
+    if (newPassword.length < 8) {
+      setText(els.passwordError, "新密码至少需要 8 位");
       els.newPassword.focus();
       return;
     }

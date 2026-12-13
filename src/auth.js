@@ -169,8 +169,8 @@ export async function createAgent({ username, displayName, password, role = "age
   if (!validateDisplayName(displayName)) {
     throw new Error("显示名称需为 1-40 个字符");
   }
-  if (typeof password !== "string" || password.length < 10) {
-    throw new Error("密码至少 10 位");
+  if (typeof password !== "string" || password.length < 8) {
+    throw new Error("密码至少 8 位");
   }
   if (!["agent", "admin"].includes(role)) throw new Error("角色无效");
   const id = crypto.randomUUID();
@@ -183,8 +183,8 @@ export async function createAgent({ username, displayName, password, role = "age
 }
 
 export async function resetAgentPassword(agentId, password) {
-  if (typeof password !== "string" || password.length < 10) {
-    throw new Error("密码至少 10 位");
+  if (typeof password !== "string" || password.length < 8) {
+    throw new Error("密码至少 8 位");
   }
   const hash = await hashPassword(password);
   const result = db.prepare("UPDATE agents SET password_hash = ? WHERE id = ?").run(hash, agentId);
@@ -193,8 +193,8 @@ export async function resetAgentPassword(agentId, password) {
 }
 
 export async function changeAgentPassword(agentId, currentPassword, newPassword) {
-  if (typeof newPassword !== "string" || newPassword.length < 10) {
-    throw new Error("新密码至少 10 位");
+  if (typeof newPassword !== "string" || newPassword.length < 8) {
+    throw new Error("新密码至少 8 位");
   }
   const agent = db.prepare("SELECT * FROM agents WHERE id = ?").get(agentId);
   if (!agent) throw new Error("账号不存在");

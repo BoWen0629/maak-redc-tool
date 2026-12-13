@@ -369,7 +369,7 @@ async function handleApi(req, res, url, app) {
     requireMutation(req, auth);
     const body = await readJson(req);
     const currentPassword = assertString(body.currentPassword, "当前密码", { min: 1, max: 256, trim: false });
-    const newPassword = assertString(body.newPassword, "新密码", { min: 10, max: 128, trim: false });
+    const newPassword = assertString(body.newPassword, "新密码", { min: 8, max: 128, trim: false });
     const changed = await changeAgentPassword(auth.agent.id, currentPassword, newPassword);
     if (!changed) throw new HttpError(400, "当前密码不正确");
     hub.closeAgentSessions(auth.agent.id, "password_changed");
@@ -466,7 +466,7 @@ async function handleApi(req, res, url, app) {
     const body = await readJson(req);
     const username = assertString(body.username, "用户名", { min: 3, max: 32 });
     const displayName = assertString(body.displayName, "显示名称", { min: 1, max: 40 });
-    const password = assertString(body.password, "密码", { min: 10, max: 128, trim: false });
+    const password = assertString(body.password, "密码", { min: 8, max: 128, trim: false });
     const role = body.role === "admin" ? "admin" : "agent";
     try {
       const agent = await createAgent({ username, displayName, password, role });
@@ -487,7 +487,7 @@ async function handleApi(req, res, url, app) {
     const action = adminMatch[2];
     if (action === "reset-password") {
       const body = await readJson(req);
-      const password = assertString(body.password, "新密码", { min: 10, max: 128, trim: false });
+      const password = assertString(body.password, "新密码", { min: 8, max: 128, trim: false });
       try {
         await resetAgentPassword(agentId, password);
       } catch (error) {
