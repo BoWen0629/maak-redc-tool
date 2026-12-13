@@ -2,7 +2,7 @@
   "name": "crossdesk-desktop",
   "version": "1.0.0",
   "private": true,
-  "description": "CrossDesk 鍗忓姪鍙?Windows 妗岄潰搴旂敤锛堝悓涓€绋嬪簭鍙垏鎹㈡眰鍔╃/瀹㈡湇绔級",
+  "description": "CrossDesk 协助台 Windows 桌面应用（同一程序可切换求助端/客服端/管理员）",
   "type": "commonjs",
   "main": "main.cjs",
   "scripts": {
@@ -12,6 +12,7 @@
     "build": "node build.mjs",
     "build:installer": "node build-installer.mjs",
     "build:all": "node build.mjs && node build-installer.mjs",
+    "brand": "node build-brand.mjs",
     "sign": "node sign.mjs"
   },
   "devDependencies": {

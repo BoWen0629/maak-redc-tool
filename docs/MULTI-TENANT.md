@@ -35,12 +35,16 @@ CrossDesk 默认用官方服务器，不需要这家公司另建信令；只有�
 - 填公司**服务器地址**并勾选「锁定服务器地址」，客户安装后零配置；
 - 点「导出品牌配置…」，得到 `brands/<名字>.json` 和配套的 `<名字>-logo.ico`。
 
-然后在源码目录里用导出的文件打包：
+然后在源码目录里一条命令打包（自动完成：按品牌打包 → 签名主程序 → 生成安装程序 → 签名安装包）：
 
 ```bash
-pnpm build -- --brand brands/<名字>.json
-pnpm build:installer -- --brand brands/<名字>.json
+cd desktop
+pnpm brand -- --brand brands/<名字>.json
+# 服务器地址还没定？先建成模板包，客户首启时只填地址：
+pnpm brand -- --brand brands/<名字>.json --skip-sign   # 不签名试跑
 ```
+
+产物在 `desktop/dist-final/installers/<安装包名>-Setup-1.0.0.exe`。
 
 > 管理员模式只在本机开发/模板包里出现；客户使用的完全锁定安装包不会显示这张卡片（如需强制打开，设置环境变量 `DESKTOP_ADMIN=1` 后启动）。
 

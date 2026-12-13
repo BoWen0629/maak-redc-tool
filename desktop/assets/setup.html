@@ -17,22 +17,70 @@
     }
     h1 { margin: 0 0 3px; font-size: 17px; font-weight: 600; }
     p.sub { margin: 0 0 16px; color: #6b7280; font-size: 12.5px; }
-    .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
-    .roles.three { grid-template-columns: 1fr 1fr 1fr; }
+    .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    .roles.three { grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
     .role {
       position: relative;
       display: block;
-      padding: 12px 14px;
+      padding: 13px 13px 12px;
       background: #fff;
-      border: 1px solid #d1d5db;
-      border-radius: 10px;
+      border: 1px solid #dbe1ea;
+      border-radius: 12px;
       cursor: pointer;
-      transition: border-color .15s, box-shadow .15s;
+      overflow: hidden;
+      transition: border-color .15s, box-shadow .15s, transform .15s;
     }
+    .role:hover { border-color: #a9b6c8; transform: translateY(-1px); box-shadow: 0 6px 16px rgba(15, 23, 42, .07); }
     .role input { position: absolute; opacity: 0; pointer-events: none; }
-    .role .title { display: block; font-weight: 600; font-size: 14px; }
-    .role .desc { display: block; margin-top: 3px; color: #6b7280; font-size: 12px; }
+    .role:has(input:focus-visible) { outline: 2px solid #2563eb; outline-offset: 2px; }
+    .role .avatar {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      margin-bottom: 8px;
+      border-radius: 9px;
+      font-size: 15px;
+      line-height: 1;
+      /* slightly darker/desaturated background is forced below per role */
+      background: #eef2ff;
+      color: #4338ca;
+    }
+    .role .title { display: block; font-weight: 600; font-size: 13.5px; }
+    .role .desc { display: block; margin-top: 3px; color: #6b7280; font-size: 11.5px; line-height: 1.45; }
+    .role .check {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      display: none;
+      width: 17px;
+      height: 17px;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      background: #2563eb;
+      color: #fff;
+      font-size: 11px;
+    }
+    .role .tag {
+      position: absolute;
+      top: 9px;
+      right: 9px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: #64748b;
+      font-size: 10px;
+      letter-spacing: .02em;
+    }
+    .role[data-role="customer"] .avatar { background: #e0ecff; color: #1d4ed8; }
+    .role[data-role="agent"] .avatar { background: #e8e4ff; color: #5b46d8; }
+    .role[data-role="admin"] .avatar { background: #eef1f5; color: #475569; }
     .role.checked { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+    .role.checked .check { display: inline-flex; }
+    .role.checked .tag { display: none; }
+    .roles-hint { margin: -3px 0 12px; color: #8a94a6; font-size: 11.5px; }
     label.field { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
     input[type="text"] {
       width: 100%;
@@ -69,20 +117,27 @@
   <div class="roles" id="role-group">
     <label class="role" data-role="customer">
       <input type="radio" name="role" value="customer" />
+      <span class="avatar">🧑‍💻</span>
+      <span class="check">✓</span>
       <span class="title">求助端</span>
       <span class="desc">发起远程求助、排队等待客服接入</span>
     </label>
     <label class="role" data-role="agent">
       <input type="radio" name="role" value="agent" />
+      <span class="avatar">🎧</span>
+      <span class="check">✓</span>
       <span class="title">客服端</span>
       <span class="desc">查看队列、认领并接入远程会话</span>
     </label>
     <label class="role" data-role="admin" id="role-admin" hidden>
       <input type="radio" name="role" value="admin" />
+      <span class="avatar">⚙️</span>
+      <span class="tag">交付方</span>
       <span class="title">管理员</span>
       <span class="desc">配置公司名称、Logo 与安装包名</span>
     </label>
   </div>
+  <div class="roles-hint" id="roles-hint">选择身份后点「保存并进入」。</div>
   <form id="setup-form" autocomplete="off">
     <div id="server-block">
       <label class="field" for="server-url">服务器地址</label>
@@ -168,7 +223,8 @@
         if (info.appName) document.title = info.appName;
         if (info.lockRole) {
           // Brand template: the role is fixed, only the company server is asked.
-          roleGroup.hidden = true;
+            roleGroup.hidden = true;
+            document.getElementById('roles-hint').hidden = true;
           heading.textContent = '填写公司服务器地址';
           subtitle.textContent = `本安装包固定为${roleLabel(info.role)}，只需填写部署本系统的公司服务器地址。`;
         }
