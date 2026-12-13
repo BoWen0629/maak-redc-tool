@@ -149,7 +149,7 @@ docker compose logs -f helpdesk
 
 ## 4. 客户端交付
 
-Windows 双端（求助端/客服端）支持两种交付形态：
+Windows 客户端是**一个程序、两种身份**（求助端 / 客服端），首次启动时选择身份；同一份安装包可以发给客户，支持两种交付形态：
 
 ### 4.1 通用包（首次启动填写服务器地址）
 
@@ -159,24 +159,23 @@ pnpm install
 pnpm build        # 不设置 DESKTOP_SERVER_URL
 ```
 
-生成的客户端第一次启动会弹「设置服务器地址」窗口，用户填 `https://desk.example.com`
-即可。地址保存在用户目录，后续可从托盘「设置服务器地址…」修改。
+生成的客户端第一次启动会弹「身份与服务器地址」窗口，用户选「求助端 / 客服端」并填 `https://desk.example.com` 即可。地址和身份保存在用户目录，后续可从菜单/托盘「身份与服务器设置…」修改（切换身份会重启程序）。
 
 ### 4.2 预置包（最终用户零配置）
 
 ```powershell
 $env:DESKTOP_SERVER_URL = "https://desk.example.com"
+$env:DESKTOP_ROLE = "customer"   # 可选：customer / agent；不设置则首启让用户选
 pnpm build
 ```
 
-地址会被写进 exe 同级的 `config.json`，安装完直接进工作台。适合「同一个客户多台
-电脑、服务器固定」的交付方式；换服务器时让用户从托盘改地址，或重新打包。
+地址（和可选身份）会被写进 exe 同级的 `config.json` / `resources/role.txt`，安装完直接进工作台。适合「同一个客户多台电脑、服务器固定」的交付方式；换服务器时让用户从设置窗口改地址，或重新打包。
 
 产物：
 
 ```text
-desktop/dist-final/CrossDesk-Customer-win32-x64/
-desktop/dist-final/CrossDesk-Agent-win32-x64/
+desktop/dist-final/CrossDesk-win32-x64/
+ └── CrossDesk.exe
 ```
 
 正式分发前建议做代码签名，否则 SmartScreen 会提示未知发布者。
@@ -187,7 +186,7 @@ desktop/dist-final/CrossDesk-Agent-win32-x64/
 
 1. 在一台新服务器上重复第 2 节（或第 3 节），**重新生成** `.env`；
 2. 新实例使用**新的数据库**（空库即可），不要复制另一家的 `helpdesk.db`；
-3. 新实例的 CrossDesk 信令地址指向该客户自己的 `crossdesk-server`（或公共信令）；
+3. 默认不需要动 CrossDesk 信令（客户端直接用官方服务器）；只有该客户自建了 `crossdesk-server` 时，才在「高级连接设置」里填该客户的地址；
 4. 客户端用 `DESKTOP_SERVER_URL` 指向新地址打包，或让用户首启时填写。
 
 不要做的事：
@@ -231,7 +230,7 @@ sudo systemctl start helpdesk
 ## 7. 验收清单
 
 - [ ] `curl https://<域名>/healthz` 返回 `{"ok":true}`
-- [ ] 客服端能登录，且「系统设置」页能读到当前信令地址
+- [ ] 客服端能登录，且「高级连接设置」页能读到当前信令地址
 - [ ] 求助端提交一次请求，客服端 SSE 队列 1 秒内出现
 - [ ] 认领后远程区域能连到真实 CrossDesk 设备（或 `MOCK_REMOTE=1` 下的模拟画面）
 - [ ] 完成/挂断后请求进入历史，数据库文件正常增长
@@ -261,7 +260,7 @@ sudo systemctl start helpdesk
 反向代理必须关闭缓冲（本项目模板已处理）；同时确认 `TRUST_PROXY=1`。
 
 **远程画面连不上？**
-先看客服端「系统设置」里的信令地址是否与 CrossDesk 服务端一致、`wss://` 证书是否
+先看客服端「高级连接设置」里的信令地址是否与 CrossDesk 服务端一致（默认官方地址通常无需改）、`wss://` 证书是否
 受信任；再确认 TURN（3478/UDP）可达。详细排查见 README「接入真实 CrossDesk」。
 
 **能用一个实例服务多家客户吗？**

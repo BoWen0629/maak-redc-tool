@@ -3,22 +3,37 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
-  <title>设置服务器地址</title>
+  <title>身份与服务器设置</title>
   <style>
     :root { color-scheme: light; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 26px 28px 22px;
-      font: 14px/1.6 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      padding: 22px 26px 20px;
+      font: 14px/1.55 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
       color: #1f2937;
       background: #f4f7fb;
       user-select: none;
     }
-    h1 { margin: 0 0 4px; font-size: 17px; font-weight: 600; }
-    p.sub { margin: 0 0 18px; color: #6b7280; font-size: 12.5px; }
-    label { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
-    input {
+    h1 { margin: 0 0 3px; font-size: 17px; font-weight: 600; }
+    p.sub { margin: 0 0 16px; color: #6b7280; font-size: 12.5px; }
+    .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+    .role {
+      position: relative;
+      display: block;
+      padding: 12px 14px;
+      background: #fff;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: border-color .15s, box-shadow .15s;
+    }
+    .role input { position: absolute; opacity: 0; pointer-events: none; }
+    .role .title { display: block; font-weight: 600; font-size: 14px; }
+    .role .desc { display: block; margin-top: 3px; color: #6b7280; font-size: 12px; }
+    .role.checked { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+    label.field { display: block; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+    input[type="text"] {
       width: 100%;
       padding: 9px 11px;
       font: inherit;
@@ -29,10 +44,10 @@
       outline: none;
       user-select: text;
     }
-    input:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
-    .hint { margin-top: 8px; color: #6b7280; font-size: 12px; }
+    input[type="text"]:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+    .hint { margin-top: 7px; color: #6b7280; font-size: 12px; }
     .error { min-height: 20px; margin-top: 6px; color: #dc2626; font-size: 12.5px; }
-    .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+    .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
     button {
       padding: 8px 18px;
       font: inherit;
@@ -45,20 +60,31 @@
     button.primary:disabled { background: #93c5fd; cursor: default; }
     button.ghost { color: #374151; background: #fff; border-color: #d1d5db; }
     button.ghost:hover { background: #f3f4f6; }
-    .saved { color: #059669; }
   </style>
 </head>
 <body>
-  <h1>设置服务器地址</h1>
-  <p class="sub">填写这套系统部署所在的地址（客服工作台与求助页面都在该服务器上）。</p>
+  <h1>身份与服务器设置</h1>
+  <p class="sub">同一个客户端既可以当求助端，也可以当客服端；之后可从托盘或菜单随时切换。</p>
+  <div class="roles" id="role-group">
+    <label class="role" data-role="customer">
+      <input type="radio" name="role" value="customer" />
+      <span class="title">求助端</span>
+      <span class="desc">发起远程求助、排队等待客服接入</span>
+    </label>
+    <label class="role" data-role="agent">
+      <input type="radio" name="role" value="agent" />
+      <span class="title">客服端</span>
+      <span class="desc">查看队列、认领并接入远程会话</span>
+    </label>
+  </div>
   <form id="setup-form" autocomplete="off">
-    <label for="server-url">服务器地址</label>
+    <label class="field" for="server-url">服务器地址</label>
     <input id="server-url" name="server-url" type="text" placeholder="https://desk.example.com" spellcheck="false" />
-    <div class="hint">支持 http:// 或 https://，只填地址本身，不要带 /agent/ 之类的路径。</div>
+    <div class="hint">填写部署本系统的地址（客服工作台与求助页面都在该服务器上），不要带 /agent/ 之类的路径。</div>
     <div class="error" id="setup-error"></div>
     <div class="actions">
-      <button type="button" class="ghost" id="setup-cancel">稍后</button>
-      <button type="submit" class="primary" id="setup-save">保存并连接</button>
+      <button type="button" class="ghost" id="setup-cancel">取消</button>
+      <button type="submit" class="primary" id="setup-save">保存并进入</button>
     </div>
   </form>
   <script>
@@ -67,26 +93,57 @@
     const errorBox = document.getElementById('setup-error');
     const saveButton = document.getElementById('setup-save');
     const cancelButton = document.getElementById('setup-cancel');
+    const roleCards = Array.from(document.querySelectorAll('.role'));
+
+    function selectedRole() {
+      const checked = document.querySelector('input[name="role"]:checked');
+      return checked ? checked.value : '';
+    }
+
+    function selectRole(value) {
+      roleCards.forEach((card) => {
+        const inputEl = card.querySelector('input');
+        const active = card.dataset.role === value;
+        inputEl.checked = active;
+        card.classList.toggle('checked', active);
+      });
+    }
 
     function showError(message) {
       errorBox.textContent = message || '';
     }
 
+    roleCards.forEach((card) => {
+      card.addEventListener('click', () => {
+        showError('');
+        selectRole(card.dataset.role);
+      });
+    });
+
     async function init() {
       try {
         const info = await window.helpdeskDesktop.getInfo();
-        if (info && info.serverUrl) input.value = info.serverUrl;
+        if (info) {
+          if (info.role) selectRole(info.role);
+          if (info.serverUrl) input.value = info.serverUrl;
+        }
       } catch {
         // The preload bridge is always present in production; ignore in tests.
       }
-      input.focus();
-      input.select();
+      if (!selectedRole()) selectRole('customer');
+      if (!input.value) input.focus();
+      else input.select();
     }
 
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       showError('');
       const value = input.value.trim();
+      const role = selectedRole();
+      if (!role) {
+        showError('请选择求助端或客服端');
+        return;
+      }
       if (!value) {
         showError('请输入服务器地址');
         input.focus();
@@ -94,11 +151,9 @@
       }
       saveButton.disabled = true;
       try {
-        const result = await window.helpdeskDesktop.setServerUrl(value);
+        const result = await window.helpdeskDesktop.saveSetup({ role, serverUrl: value });
         if (result && result.ok) {
-          saveButton.textContent = '已保存';
-          saveButton.classList.add('saved');
-          await window.helpdeskDesktop.closeSetup();
+          saveButton.textContent = result.switched ? '正在重启…' : '已保存';
           return;
         }
         showError((result && result.error) || '保存失败，请重试');
@@ -106,7 +161,7 @@
         showError(error && error.message ? error.message : '保存失败，请重试');
       } finally {
         saveButton.disabled = false;
-        if (saveButton.textContent === '已保存') saveButton.textContent = '保存并连接';
+        if (saveButton.textContent === '已保存') saveButton.textContent = '保存并进入';
       }
     });
 

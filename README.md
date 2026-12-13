@@ -20,7 +20,7 @@
 - 单设备单请求：同一台 CrossDesk 设备再次发起求助时，旧的等待/处理中请求会被新请求取代，避免重复连接。
 - 连接凭据保护：设备 ID 和连接密码使用 AES-256-GCM 加密存储；会话结束后清除密文。
 - 客服/管理员账号：管理员可创建客服、重置密码、禁用账号、查看历史记录。
-- Windows 双端：Electron 求助端和客服端，复用已验证的 Web 页面，支持托盘、后台心跳、原生通知和独立配置。
+- Windows 客户端：一个 Electron 程序可在求助端 / 客服端之间切换，复用已验证的 Web 页面，支持托盘、后台心跳、原生通知和独立配置。
 - 本地模拟模式：没有 CrossDesk 服务端时，也能完整体验排队、认领、自动连接和结束流程。
 
 ## 架构
@@ -79,21 +79,21 @@ node src/server.js
 
 打开求助端后无需登录，直接填写称呼、设备的 9 位 ID 和 6 位连接密码。模拟模式不会连接任何真实设备，远程区域会显示「示例数据 · 当前为本地模拟远程桌面，未连接任何真实设备。」
 
-## Windows 双端
+## Windows 客户端
 
-`desktop/` 是 Windows 客户端与客服端的 Electron 外壳，复用同一套 Web 页面：
+`desktop/` 是一个 Electron 程序、两种身份，复用同一套 Web 页面：
 
-- `CrossDesk 求助端`：客户填写设备信息、排队、接收客服接入通知。
-- `CrossDesk 客服端`：客服登录、实时队列、嵌入官方 CrossDesk Web 客户端并建立远程会话。
+- 首次启动选择「求助端」或「客服端」，之后可在菜单/托盘「身份与服务器设置…」随时切换（切换会重启程序）。
+- 求助端：客户填写设备信息、排队、接收客服接入通知。
+- 客服端：客服登录、实时队列、嵌入官方 CrossDesk Web 客户端并建立远程会话。
 
-开发和打包说明见 [desktop/README.md](desktop/README.md)。打包产物位于：
+开发和打包说明见 [desktop/README.md](desktop/README.md)。打包产物只有一个：
 
 ```text
-desktop/dist-final/CrossDesk-Customer-win32-x64/
-desktop/dist-final/CrossDesk-Agent-win32-x64/
+desktop/dist-final/CrossDesk-win32-x64/CrossDesk.exe
 ```
 
-关闭窗口默认隐藏到托盘，后台心跳和 SSE 不会中断；真正退出使用托盘菜单或 `Ctrl+Q`。服务器地址可在 exe 同级的 `config.json` 中修改。
+关闭窗口默认隐藏到托盘，后台心跳和 SSE 不会中断；真正退出使用托盘菜单或 `Ctrl+Q`。服务器地址可在设置窗口、菜单或 exe 同级的 `config.json` 中修改。
 
 ## 接入真实 CrossDesk
 
@@ -134,7 +134,7 @@ CROSSDESK_ICE_SERVERS_JSON=[{"urls":["turn:<TURN域名>:3478?transport=udp"],"us
 
 `CROSSDESK_SIGNALING_URL` 是**浏览器**访问的地址，必须公网可达；不能写容器内的 `localhost`。如果 CrossDesk 服务端会自动下发 TURN 凭据，通常不需要手动设置 `CROSSDESK_ICE_SERVERS_JSON`。
 
-修改 `.env` 后需要重启服务。如果不想改 `.env`、不想重启，也可以登录客服端后在「系统设置」页直接修改信令地址和 ICE 配置（见下一节）。
+修改 `.env` 后需要重启服务。如果不想改 `.env`、不想重启，也可以登录客服端后在「高级连接设置」页直接修改信令地址和 ICE 配置（见下一节）。默认值就是 CrossDesk 官方服务器，通常不需要动。
 
 ### 3. 配置求助者的 CrossDesk 客户端
 
@@ -156,7 +156,9 @@ CROSSDESK_ICE_SERVERS_JSON=[{"urls":["turn:<TURN域名>:3478?transport=udp"],"us
 
 > 自动连接依赖于官方 Web 客户端的表单和连接流程。CrossDesk 升级后如果改动了 DOM 结构，需要同步调整 `public/remote/embed-bridge.js`。
 
-### 5. 已验证的自托管配置
+### 5. 可选：私有化 CrossDesk 服务端
+
+默认情况下不需要这一节：客户端直接使用 CrossDesk 官方服务器，本系统只负责排队与计时。只有客户要求「画面和信令都不出客户网络」时，才按下面的替用方案部署（架构取舍见 [docs/remote-connection.md](docs/remote-connection.md)）。
 
 本仓库已在 Ubuntu 24.04 + Docker Compose 上完成真实联调：
 
@@ -193,7 +195,7 @@ cert_file_path = <导出的根证书路径>
 本系统把「实例相关的配置」和代码分开，同一份代码可以部署到不同服务器，各自连各自的 CrossDesk 服务端：
 
 - 基础配置（监听地址、端口、`BASE_URL`、证书、加密密钥）来自 `.env`；
-- CrossDesk 信令地址与 ICE 配置可以在客服端「系统设置」页热更新，保存在本实例自己的 SQLite 中，只影响当前实例，不需要改代码或重新打包客户端；
+- CrossDesk 信令地址与 ICE 配置可以在客服端「高级连接设置」页热更新（默认就是官方服务器，通常无需修改），保存在本实例自己的 SQLite 中，只影响当前实例，不需要改代码或重新打包客户端；
 - 初始化一台新服务器，用安装向导一次性生成 `.env`、systemd 单元和 nginx 站点：
 
 ```bash
@@ -218,7 +220,7 @@ node scripts/configure.mjs --profile deploy/instance.json
 | 设置项 | 存储位置 | 生效方式 |
 | --- | --- | --- |
 | `BASE_URL`、端口、证书 | `.env` | 重启服务 |
-| CrossDesk 信令地址 | 后台「系统设置」优先，未设置时回落到 `.env` | 保存后新会话立即生效 |
+| CrossDesk 信令地址 | 后台「高级连接设置」优先，未设置时回落到 `.env` | 保存后新会话立即生效 |
 | ICE 服务器 | 同上 | 保存后新会话立即生效 |
 
 每台服务器部署一套独立实例（独立数据库），不要多台服务器共用一个实例的队列。
@@ -305,7 +307,7 @@ docker run --rm -v crossdesk-helpdesk_helpdesk-data:/data -v "$PWD":/backup \
 
 当前仓库已通过：
 
-- `node --test`：8 个 API 集成测试通过（含后台系统设置）；
+- `node --test`：21 个测试通过（API 集成、安装向导、桌面端身份读取）；
 - 浏览器端到端测试（本地模拟远程）：匿名求助、排队、认领、自动连接、完成、历史，以及客服账号单会话下线通过；
 - 自建 CrossDesk 信令 + WebRTC 真实视频链路已在本机环境跑通。
 
@@ -321,7 +323,7 @@ docker run --rm -v crossdesk-helpdesk_helpdesk-data:/data -v "$PWD":/backup \
 | `CREDENTIALS_KEY` | 开发模式自动生成 | 凭据加密主密钥，生产必须显式设置 |
 | `ADMIN_USERNAME` | `admin` | 初始管理员用户名 |
 | `ADMIN_PASSWORD` | 空 | 初始管理员密码；为空时生成一次性密码文件 |
-| `CROSSDESK_SIGNALING_URL` | `wss://api.crossdesk.cn:9099` | 浏览器使用的 CrossDesk 信令地址（默认值，可被后台「系统设置」覆盖） |
+| `CROSSDESK_SIGNALING_URL` | `wss://api.crossdesk.cn:9099` | 浏览器使用的 CrossDesk 信令地址（默认官方，可被后台「高级连接设置」覆盖） |
 | `CROSSDESK_ICE_SERVERS_JSON` | 空 | 可选的浏览器 ICE 配置 JSON（同上可被覆盖） |
 | `QUEUE_HEARTBEAT_MS` | `5000` | 求助端心跳间隔 |
 | `QUEUE_OFFLINE_MS` | `30000` | 超过该时间无心跳标记离线 |
@@ -338,7 +340,7 @@ docker run --rm -v crossdesk-helpdesk_helpdesk-data:/data -v "$PWD":/backup \
 src/                 后端：配置、SQLite、认证、队列、SSE、HTTP 服务
 public/              求助端、客服端、静态资源
 public/remote/       官方 CrossDesk Web 客户端（LGPL-3.0）及嵌入适配层
-desktop/             Electron Windows 求助端 / 客服端及打包脚本
+desktop/             单程序双身份的 Electron Windows 客户端及打包脚本
 test/api.test.mjs    Node 内置测试运行器的 API 集成测试
 scripts/             账号创建、实例配置生成（configure.mjs）、安装向导（install.mjs）、浏览器冒烟测试
 deploy/templates/    systemd 单元与 nginx 站点模板（由 install.mjs 渲染）
@@ -361,7 +363,7 @@ HANDOFF.md           新电脑恢复与交接说明
 
 ## 已知限制
 
-- Windows 双端已经提供 Electron 包，但尚未做代码签名、自动更新和安装器；正式分发前需要补签名，避免 SmartScreen 提示未知发布者。
+- Windows 客户端已经提供 Electron 包（单程序双身份），但尚未做代码签名、自动更新和安装器；正式分发前需要补签名，避免 SmartScreen 提示未知发布者。
 - 单账号单设备只针对客服端：同一客服账号只保留一个有效登录会话，不是设备指纹或硬件绑定。求助端不需要账号。
 - 求助端使用浏览器 Cookie 保存当前请求；刷新页面可继续查看，换浏览器则无法接管原请求。
 - 客服端目前不区分技能组、并发上限或转接；按先来后到认领。

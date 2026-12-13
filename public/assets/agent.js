@@ -1145,7 +1145,7 @@
       }
       if (error.status === 403) {
         activateTab("queue");
-        toast("当前账号没有系统设置权限", "error");
+        toast("当前账号没有高级连接设置权限", "error");
         return;
       }
       setText(els.settingsError, errorMessage(error));

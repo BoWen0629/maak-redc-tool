@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>无法连接到服务器</title>
+  <style>
+    :root { color-scheme: light; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font: 14px/1.6 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      color: #1f2937;
+      background: #f4f7fb;
+      user-select: none;
+    }
+    .card {
+      width: 460px;
+      padding: 30px 32px 26px;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+      text-align: center;
+    }
+    .dot { width: 44px; height: 44px; margin: 0 auto 14px; border-radius: 50%; background: #fef3c7; display: flex; align-items: center; justify-content: center; }
+    .dot span { width: 14px; height: 14px; border-radius: 50%; background: #f59e0b; }
+    h1 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+    p { margin: 0; color: #6b7280; font-size: 13px; }
+    .url { margin: 14px 0 4px; padding: 9px 12px; background: #f9fafb; border: 1px dashed #d1d5db; border-radius: 8px; color: #374151; font-size: 12.5px; word-break: break-all; user-select: text; }
+    .countdown { margin-top: 10px; color: #9ca3af; font-size: 12px; }
+    button {
+      margin-top: 18px;
+      padding: 8px 22px;
+      font: inherit;
+      color: #fff;
+      background: #2563eb;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #93c5fd; cursor: default; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="dot"><span></span></div>
+    <h1>暂时连不上服务器</h1>
+    <p>可能是服务器未启动、网络中断，或地址已变更。恢复后会自动重新进入。</p>
+    <div class="url" id="server-url">—</div>
+    <div class="countdown" id="countdown">5 秒后自动重试</div>
+    <button id="retry">立即重试</button>
+  </div>
+  <script>
+    const retryButton = document.getElementById('retry');
+    const countdownBox = document.getElementById('countdown');
+    let seconds = 5;
+    let timer = null;
+    let busy = false;
+
+    async function refreshInfo() {
+      try {
+        const info = await window.helpdeskDesktop.getInfo();
+        if (info && info.serverUrl) document.getElementById('server-url').textContent = info.serverUrl;
+      } catch {}
+    }
+
+    async function retry() {
+      if (busy) return;
+      busy = true;
+      retryButton.disabled = true;
+      countdownBox.textContent = '正在连接…';
+      try {
+        await window.helpdeskDesktop.retry();
+      } catch {}
+      // If the page is still visible the retry failed; resume counting down.
+      setTimeout(() => {
+        busy = false;
+        retryButton.disabled = false;
+        seconds = 5;
+      }, 1500);
+    }
+
+    function tick() {
+      if (busy) return;
+      seconds -= 1;
+      if (seconds <= 0) {
+        seconds = 5;
+        retry();
+        return;
+      }
+      countdownBox.textContent = `${seconds} 秒后自动重试`;
+    }
+
+    retryButton.addEventListener('click', retry);
+    refreshInfo();
+    timer = setInterval(tick, 1000);
+    window.addEventListener('beforeunload', () => clearInterval(timer));
+  </script>
+</body>
+</html>

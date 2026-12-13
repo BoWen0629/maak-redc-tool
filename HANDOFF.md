@@ -34,13 +34,13 @@ Node.js 协助台 ── SQLite（排队、客服账号、加密凭据）
 
 - 匿名求助：无需客户账号，浏览器 Cookie 绑定请求，可刷新恢复；
 - 实时队列：SSE 推送、等待时间、排队人数、离线/过期状态；
-- 客服端：登录、队列、认领、自动连接 iframe、完成/释放、历史、账号管理、系统设置（后台热更新信令地址/ICE，无需改 .env 或重启）；
+- 客服端：登录、队列、认领、自动连接 iframe、完成/释放、历史、账号管理、高级连接设置（默认官方信令，可在后台热更新地址/ICE，无需改 .env 或重启）；
 - 客服单账号单会话：新登录踢掉旧会话；
 - 凭据 AES-256-GCM 加密，会话结束后清除；
-- Node 内置测试 8/8 通过；
+- Node 内置测试 21/21 通过（API 集成 + 安装向导 + 桌面端身份读取）；
 - 交付级解耦：`scripts/install.mjs` 一条命令生成 `.env` + systemd 单元 + nginx 站点；`scripts/configure.mjs` 按 profile 批量生成 `.env`；客户端首启填写服务器地址（或 `DESKTOP_SERVER_URL` 预置）；详见 [docs/DELIVERY.md](docs/DELIVERY.md)；
-- 自建 CrossDesk 信令 + WebRTC 真实视频链路已跑通（客服端 <video> readyState=4）；
-- Windows 求助端/客服端 Electron 包已能启动并复用 Web 页面。
+- WebRTC 真实视频链路已跑通（客服端 <video> readyState=4）；默认走 CrossDesk 官方服务器，自建信令是可选替用方案；
+- Windows 单程序双身份 Electron 包已能启动并复用 Web 页面。
 
 尚未完成/需要继续：
 
@@ -93,7 +93,7 @@ public/
   remote/                官方 CrossDesk Web Client + embed-bridge
   assets/                自研页面 JS/CSS
   mock-remote.html       本地模拟远程页
-desktop/                 Electron 双端与打包脚本
+desktop/                 单程序双身份的 Electron 客户端与打包脚本
 test/api.test.mjs        API 集成测试
 test/install.test.mjs    安装向导测试
 scripts/                 建客服、配置生成、安装向导、浏览器/CDP 联调脚本
@@ -178,7 +178,7 @@ CROSSDESK_ICE_SERVERS_JSON=
 
 如果服务端下发 TURN 凭据，通常不需要手工填 ICE。
 
-这两项也可以不改 `.env`：管理员登录客服端后，在「系统设置」页填写并保存即可，立即对本实例的新会话生效，覆盖值存储在 SQLite 的 `settings` 表，可一键恢复为环境变量默认值。一个实例连一套 CrossDesk；换服务器就部署新实例（独立数据库 + 独立 `BASE_URL`），在各自后台填各自的信令地址。
+默认不用改：客户端直接用 CrossDesk 官方服务器，本系统只做排队与计时。只有客户自建 CrossDesk 服务端时，才需要管理员登录客服端后在「高级连接设置」页填写并保存，立即对本实例的新会话生效，覆盖值存储在 SQLite 的 `settings` 表，可一键恢复为环境变量默认值。一个实例一套独立数据库与 `BASE_URL`，换服务器就部署新实例。
 
 ### 6.4 验收
 
@@ -188,13 +188,19 @@ CROSSDESK_ICE_SERVERS_JSON=
 4. `/stats` 中 `online_web_client_count` 等计数正常；
 5. 关闭请求后确认数据库密文字段已清空。
 
-## 7. Windows 双端
+## 7. Windows 客户端（单程序双身份）
 
 前提：Node 24、pnpm 11。
 
 ```powershell
 cd desktop
 pnpm install
+pnpm start
+```
+
+首次启动会弹出身份与服务器地址设置窗，选择「求助端」或「客服端」；也可以直接用命令指定身份：
+
+```powershell
 pnpm start:customer
 pnpm start:agent
 ```
@@ -206,24 +212,21 @@ cd desktop
 pnpm build
 ```
 
-产物：
+产物只有一个：
 
 ```text
-desktop/dist-final/CrossDesk-Customer-win32-x64/
-desktop/dist-final/CrossDesk-Agent-win32-x64/
+desktop/dist-final/CrossDesk-win32-x64/CrossDesk.exe
 ```
 
-服务端地址的优先级：`HELPDESK_SERVER_URL` 环境变量 > 用户目录 `config.json`（首次启动的设置窗口、
-托盘「设置服务器地址…」写入）> exe 同级的 `config.json`（构建时由 `DESKTOP_SERVER_URL` 预置）。
-不预置时首次启动会弹设置窗口，用户填自己的服务器地址即可，换服务器同样从托盘修改，无需重新打包。
+身份与地址的优先级：`HELPDESK_ROLE` / `HELPDESK_SERVER_URL` 环境变量 > 用户目录 `config.json`（设置窗口、菜单/托盘「身份与服务器设置…」写入）> 安装包内 `config.json` 与 `resources/role.txt`（构建时由 `DESKTOP_ROLE` / `DESKTOP_SERVER_URL` 预置）。切换身份会重启程序；不预置时首次启动让用户自己选。
 
 已知注意事项：
 
-- 求助端声明了 `requireAdministrator`，用于读取 CrossDesk 窗口信息；
-- 自动读取通过 `identity-helper.ps1` 完成，依赖 CrossDesk 窗口布局，CrossDesk 升级后要回归；
+- 读取 CrossDesk 设备信息优先解析本机配置缓存（`%APPDATA%\CrossDesk`、`%LOCALAPPDATA%\CrossDesk\cache`），失败才回退到提权运行的 `identity-helper.ps1` 窗口点击方案；两种方式都依赖 CrossDesk 版本行为，升级后要回归；
 - 读取失败时可手动填写 ID/密码；
 - 从终端直接启动 Electron 时要确保没有继承 `ELECTRON_RUN_AS_NODE=1`，否则会出现 exit 9；
-- 未做代码签名，Windows SmartScreen 会提示未知发布者。
+- 未做代码签名，Windows SmartScreen 会提示未知发布者；
+- 远程画面由 CrossDesk 自己连接（默认官方服务器），本程序不参与媒体通道，私有化信令见 `docs/remote-connection.md`。
 
 ## 8. 部署（Linux）
 
@@ -288,7 +291,7 @@ node scripts/browser-smoke.mjs
 
 ## 11. 继续开发建议顺序
 
-1. 用真实第二台 Windows 设备完成一次“客服端自动读取身份 + 自建信令远程”全链路；
+1. 用真实第二台 Windows 设备完成一次“读取本机身份缓存 + 官方信令远程”全链路；
 2. 稳定生产域名、HTTPS、服务进程守护；
 3. 补键鼠/剪贴板/文件传输回归；
 4. 做 Windows 代码签名与自动更新；
@@ -297,7 +300,7 @@ node scripts/browser-smoke.mjs
 ## 12. 新电脑恢复检查清单
 
 - [ ] 安装 Node 24，确认 `node -v`
-- [ ] 安装 pnpm（仅 Windows 双端开发需要）
+- [ ] 安装 pnpm（仅 Windows 客户端开发需要）
 - [ ] `Copy-Item .env.example .env`
 - [ ] 生成新的 `CREDENTIALS_KEY` 和 `ADMIN_PASSWORD`
 - [ ] `node --test`

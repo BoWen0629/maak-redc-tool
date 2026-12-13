@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const {
+  extractIdentity,
+  listCandidateFiles,
+  profileDirectories,
+  readLocalIdentity,
+} = require("../desktop/identity-source.js");
+
+function makeProfile(files) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "crossdesk-identity-"));
+  for (const [relative, content] of Object.entries(files)) {
+    const target = path.join(root, relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content, "utf8");
+  }
+  return root;
+}
+
+test("extracts device id and password from a nested JSON profile", () => {
+  const text = JSON.stringify({
+    user: { id: 123456789, password: "ab12CD", nickname: "desk" },
+    lastLogin: 1760000000000,
+  });
+  assert.deepEqual(extractIdentity(text), { deviceId: "123456789", password: "ab12CD" });
+});
+
+test("extracts from ini style key/value lines", () => {
+  const text = ["[Remote]", "Device ID=987654321", "Password=A1B2C3", "Theme=dark"].join("\n");
+  assert.deepEqual(extractIdentity(text), { deviceId: "987654321", password: "A1B2C3" });
+});
+
+test("ignores ids and passwords that do not match the expected shape", () => {
+  const tooShortId = JSON.stringify({ deviceId: "12345678", password: "ab12CD" });
+  const tooLongPassword = JSON.stringify({ deviceId: "123456789", password: "abcdefg" });
+  const unrelatedKeys = JSON.stringify({ sessionId: "123456789", timeout: "ab12CD" });
+  assert.equal(extractIdentity(tooShortId), null);
+  assert.equal(extractIdentity(tooLongPassword), null);
+  assert.equal(extractIdentity(unrelatedKeys), null);
+});
+
+test("readLocalIdentity finds the file and reports its source", () => {
+  const root = makeProfile({
+    "cache/identity.json": JSON.stringify({ identity: { device: "112233445", secret: "z9y8x7" } }),
+  });
+  const result = readLocalIdentity({ directories: [root] });
+  assert.equal(result.ok, true);
+  assert.equal(result.deviceId, "112233445");
+  assert.equal(result.password, "z9y8x7");
+  assert.equal(result.source, path.join(root, "cache", "identity.json"));
+});
+
+test("readLocalIdentity explains when nothing matches", () => {
+  const empty = makeProfile({ "cache/settings.json": JSON.stringify({ theme: "dark" }) });
+  const missing = path.join(empty, "does-not-exist");
+  const emptyResult = readLocalIdentity({ directories: [empty] });
+  assert.equal(emptyResult.ok, false);
+  assert.equal(emptyResult.scanned, 1);
+  assert.match(emptyResult.error, /9 位设备 ID 与 6 位密码/);
+
+  const missingResult = readLocalIdentity({ directories: [missing] });
+  assert.equal(missingResult.ok, false);
+  assert.equal(missingResult.scanned, 0);
+  assert.match(missingResult.error, /没有找到 CrossDesk 配置目录/);
+});
+
+test("listCandidateFiles only returns supported text files inside the depth limit", () => {
+  const root = makeProfile({
+    "a.json": "{}",
+    "b/notes.log": "x",
+    "b/tool.exe": "x",
+    "c/d/e/file.ini": "[x]",
+  });
+  const files = listCandidateFiles([root]).map((file) => path.relative(root, file).split(path.sep).join("/"));
+  assert.deepEqual(files.sort(), ["a.json", "c/d/e/file.ini"].sort());
+});
+
+test("profileDirectories follows APPDATA and LOCALAPPDATA", () => {
+  const directories = profileDirectories({ APPDATA: "C:\\roaming", LOCALAPPDATA: "C:\\local" });
+  assert.equal(directories[0], path.join("C:\\local", "CrossDesk", "cache"));
+  assert.equal(directories[1], path.join("C:\\local", "CrossDesk"));
+  assert.equal(directories[2], path.join("C:\\roaming", "CrossDesk"));
+});

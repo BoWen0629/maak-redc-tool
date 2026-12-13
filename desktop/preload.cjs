@@ -9,6 +9,11 @@ contextBridge.exposeInMainWorld('helpdeskDesktop', Object.freeze({
   quit: () => ipcRenderer.invoke('desktop:quit'),
   getInfo: () => ipcRenderer.invoke('desktop:get-info'),
   readIdentity: () => ipcRenderer.invoke('desktop:read-identity'),
+  saveSetup: (value) => ipcRenderer.invoke('desktop:save-setup', {
+    role: String((value && value.role) || ''),
+    serverUrl: String((value && value.serverUrl) || ''),
+  }),
   setServerUrl: (url) => ipcRenderer.invoke('desktop:set-server-url', String(url || '')),
   closeSetup: () => ipcRenderer.invoke('desktop:close-setup'),
+  retry: () => ipcRenderer.invoke('desktop:retry-load'),
 }));

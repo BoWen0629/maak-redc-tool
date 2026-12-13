@@ -1,13 +1,13 @@
-# CrossDesk Windows 双端
+# CrossDesk 协助台 Windows 桌面端
 
-这是 CrossDesk 协助台的 Windows 桌面壳，包含两个独立应用：
+一个程序、两种身份。打包产物只有一个 `CrossDesk.exe`，首次启动时选择「求助端 / 客服端」，之后可以随时在菜单或托盘里切换（切换身份会重启程序）。
 
-| 应用 | 角色 | 默认入口 |
+| 身份 | 用途 | 默认入口 |
 | --- | --- | --- |
-| CrossDesk 求助端 | 客户发起远程求助 | `/help/` |
-| CrossDesk 客服端 | 客服查看队列、接入远程会话 | `/agent/` |
+| 求助端（customer） | 客户发起远程求助 | `/help/` |
+| 客服端（agent） | 客服查看队列、接入远程会话 | `/agent/` |
 
-桌面端复用已验证的 Web 页面，外层提供原生窗口、托盘、后台心跳、通知和安全的 Electron 运行环境。远程画面仍使用官方 CrossDesk Web 客户端，不在 Windows 内重新实现 WebRTC。
+桌面端复用已验证的 Web 页面，外层提供原生窗口、托盘、通知、开机自启和安全的 Electron 运行环境。远程画面仍由 CrossDesk 自己建立连接（默认官方服务器），不在 Windows 内重新实现 WebRTC。
 
 ## 开发运行
 
@@ -16,45 +16,43 @@
 ```powershell
 cd desktop
 pnpm install
+pnpm start
+```
+
+启动后如果没有配置身份，会先弹出设置窗口；在设置窗口里选「求助端」或「客服端」即可。也可以直接用命令指定身份：
+
+```powershell
 pnpm start:customer
 pnpm start:agent
 ```
 
-两个命令可以同时开，分别模拟客户和客服。
+`desktop/config.json` 里预置了 `http://127.0.0.1:8787`，配合 `MOCK_REMOTE=1` 可以在本机把排队、认领、模拟远程画面整条链路跑起来。
 
-## 服务器地址
+## 服务器地址与身份
 
-客户端不再绑死任何服务器，按优先级读取：
+配置优先级（从高到低）：
 
-1. 环境变量 `HELPDESK_SERVER_URL`（临时覆盖，开发调试用）
-2. 用户目录 `config.json`（在设置窗口里保存的地址，位于 `%APPDATA%\CrossDesk 求助端\config.json` / `%APPDATA%\CrossDesk 客服端\config.json`）
-3. exe 同级 `config.json`（随安装包分发；为空表示首次启动时询问）
+1. 环境变量 `HELPDESK_SERVER_URL`、`HELPDESK_ROLE`（临时覆盖，开发调试用）
+2. 用户目录 `config.json`（设置窗口里保存的值，位于 `%APPDATA%\CrossDesk 协助台\config.json`）
+3. 安装包内 `config.json`（exe 同级或 `resources/config.json`）与 `resources/role.txt`（打包时可用变量预置）
 
 ### 首次启动
 
-打包后的客户端如果 `config.json` 里的 `serverUrl` 为空（默认如此），第一次启动会弹出**设置服务器地址**窗口，填好 `https://desk.example.com` 保存即可，之后从托盘「设置服务器地址…」或菜单「文件 → 设置服务器地址…」都能随时修改。
+打包后的客户端默认不带服务器地址和身份，第一次启动会弹出**身份与服务器地址**窗口：选择身份、填写 `https://desk.example.com` 保存，程序按所选身份打开对应页面。首启未保存就关闭窗口会直接退出，避免出现“半配置”状态。
 
-### 打包时预置服务器地址
+之后可以通过菜单「文件 → 身份与服务器设置…」或托盘同名菜单项再次打开设置窗口修改身份或服务器地址。
 
-给客户交付时可以把地址直接打进安装包，最终用户完全不需要配置：
+### 打包时预置
+
+给客户交付时可以把地址和身份直接打进安装包，最终用户完全不需要配置：
 
 ```powershell
 $env:DESKTOP_SERVER_URL = "https://desk.customer.com"
+$env:DESKTOP_ROLE = "customer"   # 可选：customer 或 agent
 pnpm build
 ```
 
-不设置该变量就打包，则会得到一个「首次启动让用户填写地址」的通用版本。
-
-### 开发
-
-`desktop/config.json` 保留 `http://127.0.0.1:8787`，`pnpm start:customer` / `pnpm start:agent` 直接连本地服务，不会弹设置窗口。
-
-也支持临时覆盖：
-
-```powershell
-$env:HELPDESK_SERVER_URL = "https://help.example.com"
-pnpm start:customer
-```
+不设置这两个变量就打包，则会得到「首次启动让用户选择身份并填写地址」的通用版本。
 
 ## 打包
 
@@ -66,38 +64,35 @@ pnpm build
 输出：
 
 ```text
-desktop/dist-final/CrossDesk-Customer-win32-x64/
-desktop/dist-final/CrossDesk-Agent-win32-x64/
+desktop/dist-final/CrossDesk-win32-x64/
+ └── CrossDesk.exe
 ```
 
-每个目录里的 `CrossDesk-Customer.exe` / `CrossDesk-Agent.exe` 可以直接运行。首次运行 Windows SmartScreen 可能提示未知发布者，正式发布前需要代码签名。
+首次运行 Windows SmartScreen 可能提示未知发布者，正式发布前需要代码签名。
 
-## 自动读取 CrossDesk 设备信息
+## 读取 CrossDesk 设备信息
 
-求助端表单提供“读取本机 CrossDesk 信息”：
+求助端表单提供「读取本机 CrossDesk 信息」，按两步取数：
 
-- 需要本机已打开 CrossDesk 并登录
-- `identity-helper.ps1` 会读取 CrossDesk 窗口中的设备 ID 和连接密码
-- 求助端已声明 `requireAdministrator`，启动时 Windows 会请求一次管理员权限
-- 允许后读取 CrossDesk 不需要再次确认 UAC；客服端保持普通权限运行
+1. **读本机配置缓存（默认路径，无弹窗、不需要管理员）**：扫描 `%LOCALAPPDATA%\CrossDesk\cache`、`%LOCALAPPDATA%\CrossDesk`、`%APPDATA%\CrossDesk`（最多 3 层、80 个配置文件），从中找 9 位设备 ID 与 6 位连接密码。
+2. **兜底：窗口自动点击**：缓存里没有时，才用管理员权限运行 `identity-helper.ps1`，在 CrossDesk 窗口里点「复制设备 ID / 密码」读取。
 
-读取失败时仍可手动填写 9 位设备 ID 和 6 位连接密码，不影响提交求助。
+两步都失败时会返回合并后的原因；此时仍可手动填写 9 位设备 ID 和 6 位连接密码，不影响提交求助。
+
+要求：本机已安装并至少启动过一次官方 CrossDesk 客户端，且已开启「允许被远程控制」。
 
 ## 行为说明
 
-- 关闭窗口默认隐藏到托盘，不会中断客户排队心跳或客服 SSE 连接
-- 真正退出请使用托盘菜单或 `Ctrl+Q`
-- 客服端和求助端分别使用独立的 Electron 用户目录，登录状态、匿名客户 token 和页面缓存互不干扰
-- 客户进入“客服已接入”或会话结束时会收到 Windows 通知
-- 客服端远程会话建立时也会收到通知
+- 关闭窗口默认隐藏到托盘，不会中断客户排队心跳或客服 SSE 连接；真正退出用托盘菜单或 `Ctrl+Q`
+- 服务器连不上时显示离线页，5 秒自动重试，也可以点「立即重试」
+- 客户进入「客服已接入」或会话结束时会收到 Windows 通知；客服端远程会话建立时也会收到通知
+- 菜单「文件 → 开机自动启动」写入用户配置，打包态同时注册登录项
 - 页面使用 `contextIsolation`、`sandbox`，不开启 Node 注入；外部链接交给系统浏览器
 - 远程页面只允许访问 `serverUrl` 同源资源，导航到其他域名会被拦截
 
 ## 前置条件
 
-客户电脑仍需安装并运行官方 CrossDesk 客户端，开启允许被控，取得 9 位设备 ID 和连接密码。Windows 客户端本身只负责求助/客服工作台，不替代 CrossDesk 被控端。
-
-客服端的远程画面依赖服务器已经部署好的 CrossDesk 信令和 TURN；当前测试环境见根目录 `README.md`。
+客户电脑需要安装并运行官方 CrossDesk 客户端，开启允许被控，取得 9 位设备 ID 和连接密码。本程序只负责求助/客服工作台与排队计时，不替代 CrossDesk 被控端，也不需要给 CrossDesk 另外配置服务器（私有化部署是可选的替用方案，见根目录 `docs/remote-connection.md`）。
 
 ## 排错
 
@@ -107,7 +102,7 @@ desktop/dist-final/CrossDesk-Agent-win32-x64/
 
 ```powershell
 Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-pnpm start:customer
+pnpm start
 ```
 
 自己的 PowerShell 窗口默认没有这个变量，不需要处理。

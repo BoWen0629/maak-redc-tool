@@ -1,14 +1,35 @@
-const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, screen, session, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { readLocalIdentity } = require('./identity-source');
 
-const ROLE_ARG = process.argv.find((arg) => arg.startsWith('--role='));
-const ROLE_FILE = safelyRead(path.join(process.resourcesPath || '', 'role.txt'));
-const ROLE = normalizeRole(process.env.HELPDESK_ROLE || (ROLE_ARG ? ROLE_ARG.split('=')[1] : '') || ROLE_FILE);
-const IS_AGENT = ROLE === 'agent';
-const PRODUCT_NAME = IS_AGENT ? 'CrossDesk 客服端' : 'CrossDesk 求助端';
-const APP_ID = IS_AGENT ? 'com.crossdesk.helpdesk.agent' : 'com.crossdesk.helpdesk.customer';
+// One executable, two roles. The role is stored in the user config and can be
+// switched from the setup window (or the tray/menu); the app relaunches into
+// the chosen role. An explicit HELPDESK_ROLE / --role is still honored for
+// development and for packaging a role-locked build.
+const APP_NAME = 'CrossDesk 协助台';
+const APP_ID = 'com.crossdesk.helpdesk';
+
+const DEFAULT_CONFIG = {
+  // Empty serverUrl / role means "not configured yet": the setup window is
+  // shown on first launch (or the values are baked in at packaging time).
+  serverUrl: '',
+  role: '',
+  closeToTray: true,
+  notifications: true,
+  autoLaunch: false,
+};
+
+let config = { ...DEFAULT_CONFIG };
+let serverUrl = '';
+let role = '';
+let setupWindow = null;
+
+const PACKAGED_ROLE = safelyRead(path.join(process.resourcesPath || '', 'role.txt'));
+const EXPLICIT_ROLE = normalizeRole(process.env.HELPDESK_ROLE
+  || (process.argv.find((arg) => arg.startsWith('--role=')) || '').split('=')[1]
+  || '');
 
 function safelyRead(file) {
   try {
@@ -19,21 +40,25 @@ function safelyRead(file) {
 }
 
 function normalizeRole(value) {
-  return String(value || '').toLowerCase() === 'agent' ? 'agent' : 'customer';
+  const normalized = String(value || '').toLowerCase();
+  return normalized === 'agent' || normalized === 'customer' ? normalized : '';
 }
 
-const DEFAULT_CONFIG = {
-  // Empty means "not configured yet": the desktop app shows the server setup
-  // window on first launch, or the value is baked in at packaging time with
-  // DESKTOP_SERVER_URL.
-  serverUrl: '',
-  closeToTray: true,
-  notifications: true,
-};
+function setRole(value) {
+  role = normalizeRole(value);
+}
 
-let config = { ...DEFAULT_CONFIG };
-let serverUrl = '';
-let setupWindow = null;
+function isAgent() {
+  return role === 'agent';
+}
+
+function productName() {
+  return isAgent() ? 'CrossDesk 客服端' : 'CrossDesk 求助端';
+}
+
+app.setName(APP_NAME);
+app.setAppUserModelId(APP_ID);
+app.commandLine.appendSwitch('disable-features', 'HttpsUpgrades,HttpsFirstBalancedModeAutoEnable');
 
 function userConfigFile() {
   return path.join(app.getPath('userData'), 'config.json');
@@ -72,12 +97,13 @@ function loadPackagedConfig() {
   return {};
 }
 
-// Loads env > user config > packaged config and returns true when the app still
-// needs a server address (first-run setup window).
+// Loads env > user config > packaged config. Returns true when the app still
+// needs configuration (server address and/or role).
 function applyConfiguration() {
   const packaged = loadPackagedConfig();
   const user = readUserConfig();
   config = { ...DEFAULT_CONFIG, ...packaged, ...user };
+  setRole(EXPLICIT_ROLE || user.role || packaged.role || PACKAGED_ROLE);
   const candidate = String(process.env.HELPDESK_SERVER_URL || user.serverUrl || packaged.serverUrl || '').trim();
   if (!candidate) {
     serverUrl = '';
@@ -89,7 +115,7 @@ function applyConfiguration() {
     serverUrl = '';
     return true;
   }
-  return false;
+  return !role;
 }
 
 function normalizeServerUrl(value) {
@@ -118,8 +144,9 @@ function isHttpUrl(value) {
 }
 
 function buildStartUrl() {
-  return `${serverUrl}/${IS_AGENT ? 'agent/' : 'help/'}?desktop=1&role=${ROLE}`;
+  return `${serverUrl}/${isAgent() ? 'agent/' : 'help/'}?desktop=1&role=${role}`;
 }
+
 const iconPath = path.join(__dirname, 'assets', 'app.ico');
 const trayPath = path.join(__dirname, 'assets', 'tray.png');
 
@@ -127,10 +154,8 @@ let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 let trayHintShown = false;
-
-app.setName(PRODUCT_NAME);
-app.setAppUserModelId(APP_ID);
-app.commandLine.appendSwitch('disable-features', 'HttpsUpgrades,HttpsFirstBalancedModeAutoEnable');
+let offlineShown = false;
+let persistTimer = null;
 
 function showWindow() {
   if (!mainWindow) return;
@@ -141,7 +166,7 @@ function showWindow() {
 
 function notify(title, body) {
   if (!config.notifications) return false;
-  const safeTitle = String(title || PRODUCT_NAME).slice(0, 80);
+  const safeTitle = String(title || productName()).slice(0, 80);
   const safeBody = String(body || '').slice(0, 240);
   if (Notification.isSupported()) {
     const notification = new Notification({
@@ -163,11 +188,11 @@ function notify(title, body) {
 
 function injectDesktopHelpers() {
   if (!mainWindow) return;
-  const role = JSON.stringify(ROLE);
+  const roleLiteral = JSON.stringify(role);
   const script = `(() => {
     if (window.__crossdeskDesktopObserverInstalled) return;
     window.__crossdeskDesktopObserverInstalled = true;
-    const role = ${role};
+    const role = ${roleLiteral};
     let last = '';
     const send = (title, body) => {
       try { window.helpdeskDesktop && window.helpdeskDesktop.notify(title, body); } catch (_) {}
@@ -205,16 +230,64 @@ function injectDesktopHelpers() {
   mainWindow.webContents.executeJavaScript(script, true).catch(() => {});
 }
 
+function restoredWindowBounds() {
+  const saved = config.window && typeof config.window === 'object' ? config.window : null;
+  const defaultWidth = isAgent() ? 1480 : 1180;
+  const defaultHeight = isAgent() ? 940 : 820;
+  if (!saved) return { width: defaultWidth, height: defaultHeight };
+  const width = Math.min(Math.max(Number(saved.width) || defaultWidth, 980), 4000);
+  const height = Math.min(Math.max(Number(saved.height) || defaultHeight, 640), 4000);
+  const x = Number(saved.x);
+  const y = Number(saved.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return { width, height };
+  const visible = screen.getAllDisplays().some((display) => {
+    const area = display.workArea;
+    return x + 120 > area.x && x < area.x + area.width - 120
+      && y + 80 > area.y && y < area.y + area.height - 80;
+  });
+  return visible ? { width, height, x, y } : { width, height };
+}
+
+function saveWindowState() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    writeUserConfig({ window: mainWindow.getBounds() });
+  } catch (error) {
+    console.error('failed to save window state:', error.message);
+  }
+}
+
+function schedulePersistWindow() {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    saveWindowState();
+  }, 400);
+}
+
+function loadApp() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  offlineShown = false;
+  mainWindow.loadURL(buildStartUrl()).catch(() => showOffline());
+}
+
+function showOffline() {
+  if (!mainWindow || mainWindow.isDestroyed() || offlineShown) return;
+  offlineShown = true;
+  mainWindow.loadFile(path.join(__dirname, 'assets', 'offline.html')).catch((error) => {
+    console.error('failed to load offline page:', error.message);
+  });
+}
+
 function createWindow() {
+  const bounds = restoredWindowBounds();
   mainWindow = new BrowserWindow({
-    width: IS_AGENT ? 1480 : 1180,
-    height: IS_AGENT ? 940 : 820,
+    ...bounds,
     minWidth: 980,
     minHeight: 640,
     show: false,
-    center: true,
     backgroundColor: '#f4f7fb',
-    title: PRODUCT_NAME,
+    title: productName(),
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
@@ -231,20 +304,25 @@ function createWindow() {
   mainWindow.setMenuBarVisibility(false);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('close', (event) => {
+    saveWindowState();
     if (isQuitting || !config.closeToTray) return;
     event.preventDefault();
     mainWindow.hide();
     if (!trayHintShown) {
       trayHintShown = true;
-      notify(`${PRODUCT_NAME}仍在运行`, IS_AGENT ? '关闭窗口不会断开客服工作台，可从托盘重新打开。' : '关闭窗口不会中断排队，可从托盘重新打开。');
+      notify(`${productName()}仍在运行`, isAgent()
+        ? '关闭窗口不会断开客服工作台，可从托盘重新打开。'
+        : '关闭窗口不会中断排队，可从托盘重新打开。');
     }
   });
+  mainWindow.on('resize', schedulePersistWindow);
+  mainWindow.on('move', schedulePersistWindow);
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
   mainWindow.webContents.on('page-title-updated', (event) => {
     event.preventDefault();
-    mainWindow.setTitle(PRODUCT_NAME);
+    mainWindow.setTitle(productName());
   });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (isHttpUrl(url)) shell.openExternal(url).catch(() => {});
@@ -255,13 +333,17 @@ function createWindow() {
     event.preventDefault();
     if (isHttpUrl(url)) shell.openExternal(url).catch(() => {});
   });
-  mainWindow.webContents.on('did-finish-load', injectDesktopHelpers);
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!offlineShown) injectDesktopHelpers();
+  });
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, _description, url, isMainFrame) => {
+    // -3 = ERR_ABORTED (navigation superseded by another load).
+    if (isMainFrame && errorCode !== -3 && url.startsWith(serverUrl)) showOffline();
+  });
   mainWindow.webContents.on('render-process-gone', () => {
     if (!isQuitting) mainWindow?.reload();
   });
-  mainWindow.loadURL(buildStartUrl()).catch((error) => {
-    console.error('Failed to load helpdesk:', error.message);
-  });
+  loadApp();
 }
 
 function openSetupWindow({ firstRun = false } = {}) {
@@ -272,14 +354,14 @@ function openSetupWindow({ firstRun = false } = {}) {
     return setupWindow;
   }
   setupWindow = new BrowserWindow({
-    width: 560,
-    height: 360,
+    width: 600,
+    height: 430,
     resizable: false,
     minimizable: false,
     maximizable: false,
     autoHideMenuBar: true,
     center: true,
-    title: `设置服务器地址 - ${PRODUCT_NAME}`,
+    title: `身份与服务器设置 - ${APP_NAME}`,
     backgroundColor: '#f4f7fb',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
@@ -294,9 +376,9 @@ function openSetupWindow({ firstRun = false } = {}) {
   setupWindow.setMenuBarVisibility(false);
   setupWindow.on('closed', () => {
     setupWindow = null;
-    // First run: if the user closed the window without saving anything, quit
-    // instead of leaving a windowless background process behind.
-    if (firstRun && !serverUrl && !mainWindow) {
+    // First run: if nothing was saved, quit instead of leaving a windowless
+    // background process behind.
+    if (firstRun && (!serverUrl || !role) && !mainWindow) {
       isQuitting = true;
       app.quit();
     }
@@ -307,46 +389,81 @@ function openSetupWindow({ firstRun = false } = {}) {
   return setupWindow;
 }
 
-function applyServerUrl(value) {
+function relaunchWithConfiguration(message) {
+  notify(productName(), message);
+  setTimeout(() => {
+    app.relaunch();
+    app.exit(0);
+  }, 600);
+}
+
+// Saves the setup form. When the role changes we relaunch: the window, menus
+// and the page entry depend on it.
+function applySetup(value) {
+  const payload = value && typeof value === 'object' ? value : {};
+  const requestedRole = normalizeRole(payload.role);
+  if (!requestedRole) return { ok: false, error: '请选择身份：客服端或求助端' };
+  if (EXPLICIT_ROLE && requestedRole !== EXPLICIT_ROLE) {
+    return { ok: false, error: `当前由启动参数强制为 ${EXPLICIT_ROLE}，请去掉 --role 后再切换` };
+  }
   let normalized;
   try {
-    normalized = normalizeServerUrl(value);
+    normalized = normalizeServerUrl(String(payload.serverUrl || ''));
   } catch {
-    return { ok: false, error: '请输入 http:// 或 https:// 开头的服务器地址，例如 http://desk.example.com' };
+    return { ok: false, error: '请输入 http:// 或 https:// 开头的服务器地址，例如 https://desk.example.com' };
   }
+  const roleChanged = requestedRole !== role || !mainWindow;
   try {
-    writeUserConfig({ serverUrl: normalized });
+    writeUserConfig({ serverUrl: normalized, role: requestedRole });
   } catch (error) {
     return { ok: false, error: `保存配置失败：${error.message}` };
   }
   serverUrl = normalized;
-  config = { ...config, serverUrl: normalized };
+  config = { ...config, serverUrl: normalized, role: requestedRole };
   if (setupWindow) {
     const window = setupWindow;
     setupWindow = null;
     window.close();
   }
-  if (!mainWindow) {
-    createWindow();
-  } else {
-    mainWindow.loadURL(buildStartUrl()).catch((error) => {
-      console.error('Failed to load helpdesk:', error.message);
-    });
-    showWindow();
+  if (!roleChanged) {
+    if (!mainWindow) createWindow();
+    else {
+      loadApp();
+      showWindow();
+    }
+    return { ok: true, switched: false };
   }
-  return { ok: true, serverUrl: normalized };
+  setRole(requestedRole);
+  relaunchWithConfiguration(`已切换为${productName()}，正在重启…`);
+  return { ok: true, switched: true };
+}
+
+function applyAutoLaunch(enabled) {
+  config = { ...config, autoLaunch: enabled };
+  try {
+    writeUserConfig({ autoLaunch: enabled });
+  } catch (error) {
+    console.error('failed to save autoLaunch:', error.message);
+  }
+  if (app.isPackaged) {
+    try {
+      app.setLoginItemSettings({ openAtLogin: enabled });
+    } catch (error) {
+      console.error('failed to apply login item:', error.message);
+    }
+  }
 }
 
 function createTray() {
   if (!fs.existsSync(trayPath)) return;
   const image = nativeImage.createFromPath(trayPath);
   tray = new Tray(image.resize({ width: 16, height: 16 }));
-  tray.setToolTip(PRODUCT_NAME);
+  tray.setToolTip(APP_NAME);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: `打开${PRODUCT_NAME}`, click: showWindow },
-    { label: '设置服务器地址…', click: () => openSetupWindow() },
+    { label: '打开主窗口', click: showWindow },
+    { label: '身份与服务器设置…', click: () => openSetupWindow() },
     { type: 'separator' },
-    { label: '刷新页面', click: () => mainWindow?.reload() },
+    { label: '刷新页面', click: loadApp },
     { label: '退出', click: () => { isQuitting = true; app.quit(); } },
   ]));
   tray.on('double-click', showWindow);
@@ -378,9 +495,37 @@ function installApplicationMenu() {
       label: '文件',
       submenu: [
         { label: '显示主窗口', accelerator: 'CmdOrCtrl+Shift+H', click: showWindow },
-        { label: '刷新', accelerator: 'CmdOrCtrl+R', click: () => mainWindow?.reload() },
+        { label: '刷新', accelerator: 'CmdOrCtrl+R', click: loadApp },
         { type: 'separator' },
-        { label: '设置服务器地址…', click: () => openSetupWindow() },
+        { label: '身份与服务器设置…', click: () => openSetupWindow() },
+        {
+          label: `当前身份：${isAgent() ? '客服端' : '求助端'}`,
+          enabled: false,
+        },
+        {
+          label: '开机自动启动',
+          type: 'checkbox',
+          checked: Boolean(config.autoLaunch),
+          click: (item) => applyAutoLaunch(item.checked),
+        },
+        {
+          label: '关闭窗口时最小化到托盘',
+          type: 'checkbox',
+          checked: Boolean(config.closeToTray),
+          click: (item) => {
+            config = { ...config, closeToTray: item.checked };
+            try { writeUserConfig({ closeToTray: item.checked }); } catch {}
+          },
+        },
+        {
+          label: '桌面通知',
+          type: 'checkbox',
+          checked: Boolean(config.notifications),
+          click: (item) => {
+            config = { ...config, notifications: item.checked };
+            try { writeUserConfig({ notifications: item.checked }); } catch {}
+          },
+        },
         { type: 'separator' },
         { label: '退出', accelerator: 'CmdOrCtrl+Q', click: () => { isQuitting = true; app.quit(); } },
       ],
@@ -403,43 +548,65 @@ function installApplicationMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// Last-resort identity reader: runs the elevated PowerShell helper that clicks
+// the "copy device credentials" buttons in the CrossDesk window. Only used when
+// CrossDesk's own profile files cannot be parsed.
+function runIdentityHelper() {
+  if (process.platform !== 'win32') {
+    return Promise.resolve({ ok: false, error: '仅 Windows 支持读取 CrossDesk 身份' });
+  }
+  const helper = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'identity-helper.ps1');
+  if (!fs.existsSync(helper)) return Promise.resolve({ ok: false, error: 'identity helper missing' });
+  const output = path.join(app.getPath('temp'), `crossdesk-identity-${Date.now()}.json`);
+  const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
+  const command = [
+    '$ErrorActionPreference = "Stop"',
+    `$p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',${quote(helper)},'-OutputFile',${quote(output)})`,
+    'exit $p.ExitCode',
+  ].join('; ');
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], { windowsHide: true, timeout: 60000 }, (error) => {
+      let result = { ok: false, error: error ? error.message : '读取失败' };
+      try {
+        result = JSON.parse(fs.readFileSync(output, 'utf8'));
+      } catch {
+        // Keep the fallback error; the helper may have been cancelled at UAC.
+      }
+      try { fs.unlinkSync(output); } catch {}
+      resolve(result);
+    });
+  });
+}
+
 function registerIpc() {
   ipcMain.handle('desktop:notify', (_event, title, body) => notify(title, body));
   ipcMain.handle('desktop:get-info', () => ({
-    role: ROLE,
-    productName: PRODUCT_NAME,
+    role,
+    productName: productName(),
     serverUrl,
-    configured: Boolean(serverUrl),
+    configured: Boolean(serverUrl && role),
     version: app.getVersion(),
     packaged: app.isPackaged,
   }));
-  ipcMain.handle('desktop:set-server-url', (_event, value) => applyServerUrl(String(value || '')));
+  ipcMain.handle('desktop:save-setup', (_event, value) => applySetup(value));
+  ipcMain.handle('desktop:set-server-url', (_event, value) => applySetup({ serverUrl: value, role: role }));
   ipcMain.handle('desktop:close-setup', () => {
     setupWindow?.close();
     return true;
   });
+  ipcMain.handle('desktop:retry-load', () => {
+    if (offlineShown) loadApp();
+    return true;
+  });
   ipcMain.handle('desktop:read-identity', async () => {
-    const helper = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'identity-helper.ps1');
-    if (!fs.existsSync(helper)) return { ok: false, error: 'identity helper missing' };
-    const output = path.join(app.getPath('temp'), `crossdesk-identity-${Date.now()}.json`);
-    const quote = (value) => `'${String(value).replace(/'/g, "''")}'`;
-    const command = [
-      '$ErrorActionPreference = "Stop"',
-      `$p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',${quote(helper)},'-OutputFile',${quote(output)})`,
-      'exit $p.ExitCode',
-    ].join('; ');
-    return await new Promise((resolve) => {
-      execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', command], { windowsHide: true, timeout: 60000 }, (error) => {
-        let result = { ok: false, error: error ? error.message : '读取失败' };
-        try {
-          result = JSON.parse(fs.readFileSync(output, 'utf8'));
-        } catch {
-          // Keep the fallback error; the helper may have been cancelled at UAC.
-        }
-        try { fs.unlinkSync(output); } catch {}
-        resolve(result);
-      });
-    });
+    const cached = readLocalIdentity();
+    if (cached.ok) return cached;
+    const fallback = await runIdentityHelper();
+    if (fallback.ok) return fallback;
+    return {
+      ok: false,
+      error: `${fallback.error || '读取失败'}；本机配置缓存：${cached.error}`,
+    };
   });
   ipcMain.handle('desktop:open-external', (_event, url) => {
     if (!isHttpUrl(url)) return false;
@@ -457,6 +624,14 @@ function registerIpc() {
   });
 }
 
+function menuSafeInstall() {
+  try {
+    installApplicationMenu();
+  } catch (error) {
+    console.error('menu setup failed:', error.message);
+  }
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -467,6 +642,14 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.whenReady().then(() => {
     const needsSetup = applyConfiguration();
+    if (typeof config.autoLaunch === 'boolean' && app.isPackaged) {
+      try {
+        const login = app.getLoginItemSettings();
+        if (login.openAtLogin !== config.autoLaunch) {
+          app.setLoginItemSettings({ openAtLogin: config.autoLaunch });
+        }
+      } catch {}
+    }
     configureSession();
     registerIpc();
     menuSafeInstall();
@@ -477,19 +660,11 @@ if (!app.requestSingleInstanceLock()) {
       createWindow();
     }
     app.on('activate', () => {
-      if (serverUrl) showWindow();
+      if (serverUrl && role) showWindow();
       else openSetupWindow({ firstRun: true });
     });
   }).catch((error) => {
     console.error(error);
     app.quit();
   });
-}
-
-function menuSafeInstall() {
-  try {
-    installApplicationMenu();
-  } catch (error) {
-    console.error('menu setup failed:', error.message);
-  }
 }

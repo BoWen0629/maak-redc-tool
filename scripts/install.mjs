@@ -225,7 +225,7 @@ async function resolveSignaling(options, envLines) {
       const answers = await askQuestions([
         {
           key: "signaling",
-          label: "CrossDesk 信令地址（wss://自建服务器:9099，回车用官方公共地址）",
+          label: "CrossDesk 信令地址（默认官方公共地址；只有客户自建 CrossDesk 服务端时才改成 wss://对方服务器:9099）",
           defaultValue: OFFICIAL_SIGNALING,
         },
       ]);
@@ -378,9 +378,6 @@ async function main() {
   }
 
   const warnings = [];
-  if (signalQualityIssue(signaling)) {
-    warnings.push(`CROSSDESK_SIGNALING_URL 仍指向官方公共地址 ${OFFICIAL_SIGNALING}；交付前建议改成客户自建的 CrossDesk 信令地址。`);
-  }
   if (scheme === "http") {
     warnings.push("当前是 HTTP：远程协助凭据会明文经过网络，正式交付前请配置域名 + HTTPS。");
   }
@@ -428,10 +425,6 @@ async function main() {
     scheme,
   });
   for (const step of steps) console.log(`  ${step}`);
-}
-
-function signalQualityIssue(signaling) {
-  return signaling === OFFICIAL_SIGNALING;
 }
 
 main().catch((error) => {
