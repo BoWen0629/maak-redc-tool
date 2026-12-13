@@ -24,7 +24,24 @@ function arg(name) {
 }
 
 const brandFile = arg('--brand') || process.env.DESKTOP_BRAND || '';
-const brand = brandFile ? loadBrand(brandFile, { requireServer: true }) : null;
+// Template packages intentionally ship without a server address: the customer
+// fills it on first launch. So the installer step only requires it when the
+// brand JSON itself claims to be locked to a server.
+const brand = brandFile ? loadBrand(brandFile, { requireServer: false }) : null;
+const installerServerUrl = String(arg('--server-url') || '').trim();
+if (brand && installerServerUrl) {
+  const parsed = new URL(installerServerUrl);
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    console.error(`[installer] --server-url 需要 http/https: ${installerServerUrl}`);
+    process.exit(1);
+  }
+  brand.serverUrl = parsed.origin;
+  brand.lockServer = true;
+  brand.locked = brand.lockRole && brand.lockServer;
+}
+if (brand && !brand.serverUrl) {
+  console.warn('[installer] 品牌包没有服务器地址：安装后首次启动会要求填写（模板包行为）');
+}
 const distRoot = path.join(__dirname, 'dist-final');
 
 function defaultAppDir() {
