@@ -98,6 +98,8 @@ desktop/dist-final/CrossDesk-win32-x64/CrossDesk.exe
 
 给公司批量交付时用品牌包（地址与身份锁死在安装包里、客户零配置、内置官方 CrossDesk 安装程序），命令和验收步骤见 [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md)。
 
+还可以再包成单文件安装程序（`pnpm build:installer`，NSIS），双击下一步即可安装，产物在 `desktop/dist-final/installers/`。
+
 ## 接入真实 CrossDesk
 
 ### 1. 准备 CrossDesk 服务端

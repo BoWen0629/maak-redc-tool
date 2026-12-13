@@ -64,9 +64,14 @@ pnpm build -- --brand brands/a-company.json
 
 # 客服机安装包：同一套服务器，锁定为客服端
 pnpm build -- --brand brands/a-company-agent.json
+
+# 再包一层安装程序（单文件 exe，双击下一步安装）
+pnpm build:installer -- --brand brands/a-company.json
+pnpm build:installer -- --brand brands/a-company-agent.json
 ```
 
 其中 `a-company-agent.json` 只需把 `role` 改成 `agent`（其余字段相同）。
+安装程序依赖 NSIS：`winget install --id NSIS.NSIS -e`（只需一次）。
 
 产物：
 
@@ -76,7 +81,11 @@ desktop/dist-final/a-company-customer-win32-x64/     # 客户包
   config.json                                         # {"company":"A 公司","serverUrl":"https://help.a-company.com","role":"customer","locked":true,...}
   resources/crossdesk/CrossDesk-Setup.exe             # 随包内置的官方客户端（约 22MB）
 desktop/dist-final/a-company-agent-win32-x64/         # 客服包
+desktop/dist-final/installers/a-company-customer-Setup-0.1.0.exe   # 客户安装程序（约 150 MB）
+desktop/dist-final/installers/a-company-agent-Setup-0.1.0.exe      # 客服安装程序
 ```
+
+安装程序行为：按当前用户安装到 `%LOCALAPPDATA%\Programs\CrossDesk-<公司>`，创建开始菜单和桌面快捷方式、写入「应用和功能」卸载项；不需要管理员权限。卸载只删除安装目录与快捷方式，保留 `%APPDATA%` 里的用户配置（服务器地址是锁定的，卸载重装不会让客户自己改服务器）。
 
 `config.json` 里的 `locked: true` 是交付包的关键：客户既看不到设置入口，也无法通过环境变量把客户端指向别的服务器。
 
@@ -100,3 +109,9 @@ desktop/dist-final/a-company-agent-win32-x64/         # 客服包
 ## 6. 授权提示
 
 内置的 CrossDesk 官方客户端是 GPL-3.0 项目。对外交付时请在安装包内附上 CrossDesk 的许可证与原项目地址（https://github.com/kunkundi/crossdesk），并保留其版权声明；如公司有合规要求，可把 `bundleCrossDesk` 设为 `false`，改为让客户自行安装官方客户端（此时首次启动不会提示安装，其余功能不受影响）。
+
+## 7. 后续可扩展（开发手册备注）
+
+- **公司 logo / 图标**：当前品牌包只替换公司名、产品名、服务器地址和 exe 版本信息，图标仍用统一的 `desktop/assets/app.ico`。后续按需扩展：品牌文件增加 `"icon": "brands/a-company.ico"`，由 `desktop/build.mjs` 校验后同时用于 `@electron/packager` 的 `icon`、窗口图标（`main.cjs` 的 `iconPath`/托盘图标）以及 `desktop/build-installer.mjs` 渲染 NSIS 模板时的 `ICON_FILE` 占位符（模板里已有该占位符，只要换个文件路径即可）。同一公司的求助端/客服端可以共用一张图标，也可以按 `role` 分两张。
+- **安装界面定制**：NSIS 模板里还保留了 `MUI_HEADERIMAGE`、`MUI_WELCOMEFINISHPAGE_BITMAP` 等位置，等公司提供素材后再加。
+- **代码签名**：正式对外交付前，给 `CrossDesk.exe` 与安装程序做代码签名，否则 SmartScreen 会提示未知发布者。

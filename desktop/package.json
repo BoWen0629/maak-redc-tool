@@ -9,7 +9,9 @@
     "start": "electron .",
     "start:customer": "electron . --role=customer",
     "start:agent": "electron . --role=agent",
-    "build": "node build.mjs"
+    "build": "node build.mjs",
+    "build:installer": "node build-installer.mjs",
+    "build:all": "node build.mjs && node build-installer.mjs"
   },
   "devDependencies": {
     "@electron/packager": "^18.4.0",

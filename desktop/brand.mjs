@@ -73,7 +73,8 @@ export function loadBrand(filePath, options = {}) {
   const absolute = path.resolve(filePath);
   let parsed;
   try {
-    parsed = JSON.parse(fs.readFileSync(absolute, 'utf8'));
+    // Windows editors often save JSON with a UTF-8 BOM; JSON.parse rejects it.
+    parsed = JSON.parse(fs.readFileSync(absolute, 'utf8').replace(/^\uFEFF/, ''));
   } catch (error) {
     throw new Error(`无法读取品牌配置 ${absolute}: ${error.message}`);
   }

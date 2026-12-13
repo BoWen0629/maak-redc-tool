@@ -92,6 +92,19 @@ desktop/dist-final/CrossDesk-win32-x64/
 
 品牌包的输出目录是 `desktop/dist-final/<公司>-<身份>-win32-x64/`，exe 文件名与产品名取品牌配置里的 `appName`。
 
+### 打包成安装程序（单文件 exe）
+
+交付给客户时建议再包一层安装程序，双击即可下一步安装，自带开始菜单/桌面快捷方式和卸载项：
+
+```powershell
+winget install --id NSIS.NSIS -e      # 只需装一次（makensis）
+pnpm build:installer -- --brand brands/a-company.json
+# 或包装已有的打包产物：
+pnpm build:installer -- --app-dir dist-final/company-customer-win32-x64
+```
+
+产物在 `desktop/dist-final/installers/<公司>-<身份>-Setup-<版本>.exe`（约 150 MB，含内置的 CrossDesk 组件）。安装到 `%LOCALAPPDATA%\Programs\CrossDesk-<公司>`，按当前用户安装、不需要管理员；卸载程序会清理安装目录和快捷方式，保留 `%APPDATA%` 下的用户配置。静默安装：`Setup.exe /S /D=C:\path`。
+
 首次运行 Windows SmartScreen 可能提示未知发布者，正式发布前需要代码签名。
 
 ## 读取 CrossDesk 设备信息

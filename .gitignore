@@ -42,6 +42,7 @@ desktop/node_modules/
 desktop/dist/
 desktop/dist-final/
 desktop/.cache/
+desktop/installer/generated/
 desktop/*.zip
 
 # Editor / OS

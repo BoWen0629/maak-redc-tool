@@ -61,6 +61,14 @@ test('loadBrand 读取 JSON 文件并保留路径', () => {
   assert.equal(brand.file, file);
 });
 
+test('loadBrand 容忍 Windows 编辑器写入的 BOM', () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'bom.json');
+  fs.writeFileSync(file, `\uFEFF${JSON.stringify({ company: 'Acme', serverUrl: 'https://a.example.com' })}`);
+  const brand = loadBrand(file, { requireServer: true });
+  assert.equal(brand.company, 'Acme');
+});
+
 test('loadBrand 对缺失或损坏的文件给出中文错误', () => {
   const dir = tempDir();
   assert.throws(() => loadBrand(path.join(dir, 'missing.json')), /无法读取品牌配置/);

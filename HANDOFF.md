@@ -226,6 +226,7 @@ desktop/dist-final/CrossDesk-win32-x64/CrossDesk.exe
 cd desktop
 pnpm build -- --brand brands/a-company.json        # 客户包
 pnpm build -- --brand brands/a-company-agent.json  # 客服包
+pnpm build:installer -- --brand brands/a-company.json   # 再包成单文件安装程序
 ```
 
 完整流程见 [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md)。
