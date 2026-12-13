@@ -79,12 +79,13 @@ body {
   --safe-left: 12px;
 }
 
-#panel-collapsed-bar {
-  opacity: 0.92;
-}
-
-#panel-collapsed-bar:hover {
-  opacity: 1;
+/* The host console owns the session buttons. CrossDesk's floating orb and its
+   session menu cannot be closed from inside the iframe, so hide them in embed
+   mode instead of leaving an unclosable bubble on top of the remote screen. */
+#panel-collapsed-bar,
+.connected-panel,
+#virtual-mouse {
+  display: none !important;
 }
 
 #connecting-overlay {
